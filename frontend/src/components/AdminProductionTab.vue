@@ -162,13 +162,17 @@
       <!-- Toolbar Header with Title & Matched Action Buttons -->
       <div class="card-toolbar card-toolbar-split">
         <div class="card-toolbar-top justify-content-end">
-          <!-- Matched Action Buttons -->
+          <!-- Matched Action Buttons (A5 Prioritized + A4 Option) -->
           <div class="report-header-actions-row">
-            <button @click="$emit('print-report')" class="btn btn-outline btn-report-action" title="طباعة كشف الإنتاج بصيغة A5 (صفحة مستقلة لكل شيف)">
+            <button type="button" @click="$emit('print-report', 'a5')" class="btn btn-outline btn-report-action btn-print-a5-primary" title="طباعة كشف الإنتاج بصيغة A5 (صفحة مستقلة لكل شيف — الافتراضي)">
               <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-              <span>طباعة التقرير</span>
+              <span>طباعة A5</span>
             </button>
-            <button @click="$emit('load-report')" class="btn btn-primary btn-report-action" :disabled="isLoadingReport" title="تحديث بيانات التقرير">
+            <button type="button" @click="$emit('print-report', 'a4')" class="btn btn-outline btn-report-action" title="طباعة كشف الإنتاج بصيغة A4 (صفحة مستقلة لكل شيف)">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              <span>طباعة A4</span>
+            </button>
+            <button type="button" @click="$emit('load-report')" class="btn btn-primary btn-report-action" :disabled="isLoadingReport" title="تحديث بيانات التقرير">
               <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
               <span>تحديث البيانات</span>
             </button>
@@ -1964,7 +1968,19 @@ select.form-control:focus {
 .report-header-actions-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.btn-print-a5-primary {
+  border-color: var(--primary-color) !important;
+  color: var(--text-primary) !important;
+  background: var(--primary-glow, rgba(253, 181, 24, 0.12)) !important;
+}
+
+.btn-print-a5-primary:hover:not(:disabled) {
+  background: var(--primary-color) !important;
+  color: var(--primary-on-color, #0c0603) !important;
 }
 
 .btn-report-action {

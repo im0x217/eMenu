@@ -3902,8 +3902,11 @@
     </Transition>
   </div>
 
-  <!-- Hidden Print Production & Chef Report (A5 Portrait — One Page Per Chef) -->
-  <div class="print-production-report-wrapper" v-if="printingProductionReport">
+  <!-- Hidden Print Production & Chef Report (A5 Prioritized + A4 Support — One Page Per Chef) -->
+  <div
+    v-if="printingProductionReport"
+    :class="['print-production-report-wrapper', productionPrintFormat === 'a4' ? 'is-a4' : 'is-a5']"
+  >
     <!-- Empty State Page -->
     <div
       v-if="(!productionReportData.chefReport || productionReportData.chefReport.length === 0) && (!productionReportData.unassigned || productionReportData.unassigned.length === 0)"
@@ -3917,7 +3920,7 @@
             <p class="debt-subtitle">كشف الإنتاج والمبيعات — الشيفات</p>
           </div>
         </div>
-        <div class="debt-header-badge">تقرير إنتاج A5</div>
+        <div class="debt-header-badge">تقرير إنتاج {{ productionPrintFormat.toUpperCase() }}</div>
       </div>
 
       <div class="debt-divider"></div>
@@ -4046,7 +4049,7 @@
         </div>
 
         <div class="debt-watermark-row">
-          <span>تم استخراج كشف الشيف آلياً عبر نظام المنيو الإلكتروني — A5</span>
+          <span>تم استخراج كشف الشيف آلياً عبر نظام المنيو الإلكتروني — {{ productionPrintFormat.toUpperCase() }}</span>
         </div>
       </div>
     </div>
@@ -4129,7 +4132,7 @@
         </div>
 
         <div class="debt-watermark-row">
-          <span>تم استخراج كشف الأصناف غير المخصصة آلياً عبر نظام المنيو الإلكتروني — A5</span>
+          <span>تم استخراج كشف الأصناف غير المخصصة آلياً عبر نظام المنيو الإلكتروني — {{ productionPrintFormat.toUpperCase() }}</span>
         </div>
       </div>
     </div>
@@ -6243,6 +6246,7 @@ export default {
     const isLoadingReport = ref(false);
     const printingProductionReport = ref(false);
     const productionPrintTimestamp = ref('');
+    const productionPrintFormat = ref('a5');
 
     // Product form bindings
     const editingProduct = reactive({
@@ -7692,6 +7696,9 @@ export default {
         productionReport: {
           size: '148mm 210mm' // A5 Portrait
         },
+        productionReportA4: {
+          size: '210mm 297mm' // A4 Portrait
+        },
         analytics: {
           size: '210mm 297mm' // A4 Portrait
         },
@@ -8928,8 +8935,10 @@ export default {
       loadProductionReport();
     };
 
-    const printProductionReport = async () => {
-      setPrintPageSize('productionReport');
+    const printProductionReport = async (format = 'a5') => {
+      const normalizedFormat = format === 'a4' ? 'a4' : 'a5';
+      productionPrintFormat.value = normalizedFormat;
+      setPrintPageSize(normalizedFormat === 'a4' ? 'productionReportA4' : 'productionReport');
       productionPrintTimestamp.value = new Date().toLocaleString('ar-LY');
       printingProductionReport.value = true;
       await nextTick();
@@ -11517,6 +11526,7 @@ const closeSuggestionsWithDelay = () => {
       isLoadingReport,
       printingProductionReport,
       productionPrintTimestamp,
+      productionPrintFormat,
       openAddChefModal,
       openEditChefModal,
       saveChef,
@@ -20676,9 +20686,7 @@ select.form-control {
   .production-report-page {
     display: block !important;
     width: 100%;
-    max-width: 148mm;
     margin: 0 auto;
-    padding: 4.5mm 5.5mm;
     box-sizing: border-box;
     font-family: 'Cairo', sans-serif;
     direction: rtl;
@@ -20698,53 +20706,73 @@ select.form-control {
     break-after: auto !important;
   }
 
-  /* Compact A5 proportions scoped strictly to Production Report pages */
-  .print-production-report-wrapper .debt-header {
-    gap: 4px 8px;
-    margin-bottom: 4px;
+  .print-production-report-wrapper.is-a5 .production-report-page {
+    max-width: 148mm;
+    padding: 4.5mm 5.5mm;
   }
 
-  .print-production-report-wrapper .debt-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
+  .print-production-report-wrapper.is-a4 .production-report-page {
+    width: 210mm;
+    max-width: 210mm;
+    padding: 8mm 10mm;
   }
 
-  .print-production-report-wrapper .debt-shop-name {
-    font-size: 11.5pt;
-    line-height: 1.2;
-  }
-
-  .print-production-report-wrapper .debt-subtitle {
-    font-size: 7.8pt;
-    margin-top: 1px;
-  }
-
+  /* Shared badge & unassigned grid across A5 and A4 Production Report pages */
   .print-production-report-wrapper .debt-header-badge.prod-chef-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    font-size: 8.2pt;
+    gap: 6px;
     font-weight: 900;
-    padding: 3px 8px;
-    border-radius: 6px;
     background: #f1f5f9 !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
-  .print-production-report-wrapper .prod-page-counter {
+  .print-production-report-wrapper .debt-kpi-grid.prod-unassigned-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Compact A5 proportions scoped strictly to A5 Production Report pages */
+  .print-production-report-wrapper.is-a5 .debt-header {
+    gap: 4px 8px;
+    margin-bottom: 4px;
+  }
+
+  .print-production-report-wrapper.is-a5 .debt-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .print-production-report-wrapper.is-a5 .debt-shop-name {
+    font-size: 11.5pt;
+    line-height: 1.2;
+  }
+
+  .print-production-report-wrapper.is-a5 .debt-subtitle {
+    font-size: 7.8pt;
+    margin-top: 1px;
+  }
+
+  .print-production-report-wrapper.is-a5 .debt-header-badge.prod-chef-badge {
+    gap: 4px;
+    font-size: 8.2pt;
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .print-production-report-wrapper.is-a5 .prod-page-counter {
     font-size: 7.4pt;
     opacity: 0.85;
   }
 
-  .print-production-report-wrapper .debt-divider {
+  .print-production-report-wrapper.is-a5 .debt-divider {
     height: 1.5px;
     margin: 4px 0 5px;
   }
 
-  .print-production-report-wrapper .debt-meta {
+  .print-production-report-wrapper.is-a5 .debt-meta {
     padding: 4px 8px;
     font-size: 7.5pt;
     margin-bottom: 6px;
@@ -20752,61 +20780,57 @@ select.form-control {
     border-radius: 6px;
   }
 
-  .print-production-report-wrapper .debt-kpi-grid {
+  .print-production-report-wrapper.is-a5 .debt-kpi-grid {
     gap: 4px;
     margin-bottom: 7px;
   }
 
-  .print-production-report-wrapper .debt-kpi-grid.prod-unassigned-kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .print-production-report-wrapper .debt-kpi-card {
+  .print-production-report-wrapper.is-a5 .debt-kpi-card {
     padding: 4px 4px;
     border-radius: 6px;
   }
 
-  .print-production-report-wrapper .debt-kpi-label {
+  .print-production-report-wrapper.is-a5 .debt-kpi-label {
     font-size: 6.8pt;
     margin-bottom: 1px;
   }
 
-  .print-production-report-wrapper .debt-kpi-val {
+  .print-production-report-wrapper.is-a5 .debt-kpi-val {
     font-size: 9pt;
   }
 
-  .print-production-report-wrapper .debt-report-table {
+  .print-production-report-wrapper.is-a5 .debt-report-table {
     font-size: 7.8pt;
     margin-bottom: 8px;
   }
 
-  .print-production-report-wrapper .debt-report-table th {
+  .print-production-report-wrapper.is-a5 .debt-report-table th {
     padding: 4px 4px;
     font-size: 7.6pt;
   }
 
-  .print-production-report-wrapper .debt-report-table td {
+  .print-production-report-wrapper.is-a5 .debt-report-table td {
     padding: 3.5px 4px;
     line-height: 1.3;
   }
 
-  .print-production-report-wrapper .debt-grand-total-row td {
+  .print-production-report-wrapper.is-a5 .debt-grand-total-row td {
     font-size: 8.2pt;
     padding: 5px 4px;
   }
 
-  .print-production-report-wrapper .debt-report-footer {
+  .print-production-report-wrapper.is-a5 .debt-report-footer {
     margin-top: 8px;
     padding-top: 6px;
   }
 
-  .print-production-report-wrapper .debt-signature-block,
-  .print-production-report-wrapper .debt-stamp-block {
+  .print-production-report-wrapper.is-a5 .debt-signature-block,
+  .print-production-report-wrapper.is-a5 .debt-stamp-block {
     gap: 10px;
     font-size: 7.8pt;
   }
 
-  .print-production-report-wrapper .debt-watermark-row {
+  .print-production-report-wrapper.is-a5 .debt-watermark-row {
     margin-top: 6px;
     padding-top: 4px;
     font-size: 6.8pt;
