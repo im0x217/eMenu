@@ -3902,19 +3902,64 @@
     </Transition>
   </div>
 
-  <!-- Hidden Print Production & Chef Report (A4 Portrait) -->
+  <!-- Hidden Print Production & Chef Report (A5 Portrait — One Page Per Chef) -->
   <div class="print-production-report-wrapper" v-if="printingProductionReport">
-    <div class="production-report-page">
+    <!-- Empty State Page -->
+    <div
+      v-if="(!productionReportData.chefReport || productionReportData.chefReport.length === 0) && (!productionReportData.unassigned || productionReportData.unassigned.length === 0)"
+      class="production-report-page prod-a5-page"
+    >
+      <div class="debt-header">
+        <div class="debt-brand">
+          <img :src="activeShop === 'shop2' ? '/res/logo2.jpg.jpeg' : '/res/logo.jpg'" alt="Logo" class="debt-logo" />
+          <div class="debt-brand-text">
+            <h1 class="debt-shop-name">{{ activeShop === 'shop2' ? 'قسم النواشف' : 'حلويات عبمبر الزروق' }}</h1>
+            <p class="debt-subtitle">كشف الإنتاج والمبيعات — الشيفات</p>
+          </div>
+        </div>
+        <div class="debt-header-badge">تقرير إنتاج A5</div>
+      </div>
+
+      <div class="debt-divider"></div>
+
+      <div class="debt-meta">
+        <div class="debt-meta-row">
+          <span class="debt-meta-label">الفترة:</span>
+          <span class="debt-meta-val debt-date-pill">
+            {{ productionReportFilters.dateFrom && productionReportFilters.dateTo ? ('من ' + formatArabicDate(productionReportFilters.dateFrom) + ' إلى ' + formatArabicDate(productionReportFilters.dateTo)) : 'جميع المبيعات المسجلة' }}
+          </span>
+        </div>
+        <div class="debt-meta-row">
+          <span class="debt-meta-label">تاريخ الإصدار:</span>
+          <span class="debt-meta-val text-mono">{{ productionPrintTimestamp }}</span>
+        </div>
+      </div>
+
+      <div class="text-center py-4" style="border: 1.5px solid #000000; border-radius: 6px; margin: 10px 0; font-weight: 700; font-size: 9pt;">
+        لا توجد مبيعات أو بيانات إنتاج مسجلة في هذه الفترة.
+      </div>
+    </div>
+
+    <!-- Separate A5 Page Per Chef -->
+    <div
+      v-for="(cReport, cIdx) in (productionReportData.chefReport || [])"
+      :key="cReport.chefId"
+      class="production-report-page prod-a5-page"
+    >
       <!-- Header Banner -->
       <div class="debt-header">
         <div class="debt-brand">
           <img :src="activeShop === 'shop2' ? '/res/logo2.jpg.jpeg' : '/res/logo.jpg'" alt="Logo" class="debt-logo" />
           <div class="debt-brand-text">
             <h1 class="debt-shop-name">{{ activeShop === 'shop2' ? 'قسم النواشف' : 'حلويات عبمبر الزروق' }}</h1>
-            <p class="debt-subtitle">تقرير الإنتاج والمبيعات التفصيلي حسب الشيفات</p>
+            <p class="debt-subtitle">كشف الإنتاج والمبيعات — الشيف</p>
           </div>
         </div>
-        <div class="debt-header-badge">تقرير إنتاج معتمد</div>
+        <div class="debt-header-badge prod-chef-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>
+          <span>الشيف: {{ cReport.chefName }}</span>
+          <span v-if="productionReportData.chefReport.length > 1" class="prod-page-counter text-mono">({{ cIdx + 1 }}/{{ productionReportData.chefReport.length }})</span>
+        </div>
       </div>
 
       <div class="debt-divider"></div>
@@ -3928,110 +3973,163 @@
           </span>
         </div>
         <div class="debt-meta-row">
+          <span class="debt-meta-label">الأصناف:</span>
+          <span class="debt-meta-val text-mono">{{ cReport.products.length }}</span>
+        </div>
+        <div class="debt-meta-row">
           <span class="debt-meta-label">تاريخ الإصدار:</span>
-          <span class="debt-meta-val text-mono">{{ new Date().toLocaleString('ar-LY') }}</span>
+          <span class="debt-meta-val text-mono">{{ productionPrintTimestamp }}</span>
         </div>
       </div>
 
-      <!-- Summary KPI Cards -->
+      <!-- Chef Summary KPI Cards -->
       <div class="debt-kpi-grid">
         <div class="debt-kpi-card">
-          <span class="debt-kpi-label">إجمالي القطع المباعة</span>
-          <span class="debt-kpi-val text-mono text-primary">{{ formatQty(productionReportData.grandTotalQty) }}</span>
+          <span class="debt-kpi-label">القطع المباعة</span>
+          <span class="debt-kpi-val text-mono text-primary">{{ formatQty(cReport.totalQty) }}</span>
         </div>
         <div class="debt-kpi-card highlight-green">
-          <span class="debt-kpi-label">إجمالي الإيرادات</span>
-          <span class="debt-kpi-val text-mono text-success">{{ formatCurrency(productionReportData.grandTotalRevenue || 0) }}</span>
+          <span class="debt-kpi-label">المبيعات</span>
+          <span class="debt-kpi-val text-mono text-success">{{ formatCurrency(cReport.totalRevenue) }}</span>
         </div>
         <div class="debt-kpi-card highlight-debt">
-          <span class="debt-kpi-label">إجمالي تكلفة الإنتاج</span>
-          <span class="debt-kpi-val text-mono text-danger">{{ formatCurrency(productionReportData.grandTotalCost || 0) }}</span>
+          <span class="debt-kpi-label">تكلفة الإنتاج</span>
+          <span class="debt-kpi-val text-mono text-danger">{{ formatCurrency(cReport.totalCost) }}</span>
         </div>
         <div class="debt-kpi-card">
-          <span class="debt-kpi-label">صافي الأرباح التقديرية</span>
-          <span class="debt-kpi-val text-mono">{{ formatCurrency(Math.max(0, (productionReportData.grandTotalRevenue || 0) - (productionReportData.grandTotalCost || 0))) }}</span>
+          <span class="debt-kpi-label">صافي الربح</span>
+          <span class="debt-kpi-val text-mono">{{ formatCurrency(Math.max(0, (cReport.totalRevenue || 0) - (cReport.totalCost || 0))) }}</span>
         </div>
       </div>
 
-      <!-- Chef Breakdown Tables -->
-      <div v-if="(!productionReportData.chefReport || productionReportData.chefReport.length === 0) && (!productionReportData.unassigned || productionReportData.unassigned.length === 0)" class="text-center py-4" style="border: 1.5px solid #000000; border-radius: 8px; margin-bottom: 12px; font-weight: 700;">
-        لا توجد مبيعات أو بيانات إنتاج مسجلة في هذه الفترة.
-      </div>
+      <!-- Chef Products Table (A5 Compact) -->
+      <table class="debt-report-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">ت</th>
+            <th style="width: 41%;">اسم الصنف</th>
+            <th style="width: 14%;">الكمية</th>
+            <th style="width: 19%;">التكلفة</th>
+            <th style="width: 19%;">المبيعات</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(p, pIdx) in cReport.products" :key="p.name">
+            <td class="text-center text-mono text-muted">{{ pIdx + 1 }}</td>
+            <td class="font-bold">{{ p.name }}</td>
+            <td class="text-mono text-bold">{{ formatQty(p.qty) }}</td>
+            <td class="text-mono text-danger">{{ formatCurrency(p.cost) }}</td>
+            <td class="text-mono text-success text-bold">{{ formatCurrency(p.revenue) }}</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="debt-grand-total-row">
+            <td colspan="2">الإجمالي — {{ cReport.chefName }}</td>
+            <td class="text-mono">{{ formatQty(cReport.totalQty) }}</td>
+            <td class="text-mono">{{ formatCurrency(cReport.totalCost) }}</td>
+            <td class="text-mono">{{ formatCurrency(cReport.totalRevenue) }}</td>
+          </tr>
+        </tfoot>
+      </table>
 
-      <div v-for="cReport in productionReportData.chefReport" :key="cReport.chefId" class="chef-print-section mb-4">
-        <div class="chef-print-heading d-flex justify-content-between align-items-center mb-2 pb-1" style="border-bottom: 2px solid #1e293b;">
-          <h3 class="font-bold mb-0 d-inline-flex align-items-center gap-1" style="font-size: 11pt;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>
-            <span>الشيف: {{ cReport.chefName }}</span>
-          </h3>
-          <span class="text-mono font-bold chef-print-stats" style="font-size: 9pt;">إجمالي القطع: {{ formatQty(cReport.totalQty) }} | الإيراد: {{ formatCurrency(cReport.totalRevenue) }} | التكلفة: {{ formatCurrency(cReport.totalCost) }}</span>
+      <!-- Official Page Footer & Signatures -->
+      <div class="a4-end-block">
+        <div class="debt-report-footer">
+          <div class="debt-signature-block">
+            <span class="sig-label">توقيع الشيف ({{ cReport.chefName }}):</span>
+            <span class="sig-line">............................</span>
+          </div>
+          <div class="debt-stamp-block">
+            <span class="sig-label">مسؤول الإنتاج / الإدارة:</span>
+            <span class="sig-line">............................</span>
+          </div>
         </div>
 
-        <table class="debt-report-table">
-          <thead>
-            <tr>
-              <th style="width: 6%;">ت</th>
-              <th style="width: 44%;">اسم الصنف</th>
-              <th style="width: 14%;">الكمية المباعة</th>
-              <th style="width: 18%;">التكلفة الإجمالية</th>
-              <th style="width: 18%;">إجمالي المبيعات</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(p, pIdx) in cReport.products" :key="p.name">
-              <td class="text-center text-mono text-muted">{{ pIdx + 1 }}</td>
-              <td class="font-bold">{{ p.name }}</td>
-              <td class="text-mono text-bold">{{ formatQty(p.qty) }}</td>
-              <td class="text-mono text-danger">{{ formatCurrency(p.cost) }}</td>
-              <td class="text-mono text-success text-bold">{{ formatCurrency(p.revenue) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Unassigned Products Breakdown (when printing all chefs) -->
-      <div v-if="productionReportData.unassigned && productionReportData.unassigned.length > 0 && !productionReportFilters.chefId" class="chef-print-section mb-4">
-        <div class="chef-print-heading d-flex justify-content-between align-items-center mb-2 pb-1" style="border-bottom: 2px solid #1e293b;">
-          <h3 class="font-bold mb-0 d-inline-flex align-items-center gap-1" style="font-size: 10.5pt;">
-            <span>أصناف مباعة بدون شيف مخصص ({{ productionReportData.unassigned.length }})</span>
-          </h3>
+        <div class="debt-watermark-row">
+          <span>تم استخراج كشف الشيف آلياً عبر نظام المنيو الإلكتروني — A5</span>
         </div>
+      </div>
+    </div>
 
-        <table class="debt-report-table">
-          <thead>
-            <tr>
-              <th style="width: 6%;">ت</th>
-              <th style="width: 56%;">اسم الصنف</th>
-              <th style="width: 18%;">الكمية المباعة</th>
-              <th style="width: 20%;">إجمالي المبيعات</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(u, uIdx) in productionReportData.unassigned" :key="u.name">
-              <td class="text-center text-mono text-muted">{{ uIdx + 1 }}</td>
-              <td class="font-bold">{{ u.name }}</td>
-              <td class="text-mono text-bold">{{ formatQty(u.qty) }}</td>
-              <td class="text-mono text-success text-bold">{{ formatCurrency(u.revenue) }}</td>
-            </tr>
-          </tbody>
-        </table>
+    <!-- Separate A5 Page for Unassigned Products (when printing all chefs) -->
+    <div
+      v-if="productionReportData.unassigned && productionReportData.unassigned.length > 0 && !productionReportFilters.chefId"
+      class="production-report-page prod-a5-page"
+    >
+      <div class="debt-header">
+        <div class="debt-brand">
+          <img :src="activeShop === 'shop2' ? '/res/logo2.jpg.jpeg' : '/res/logo.jpg'" alt="Logo" class="debt-logo" />
+          <div class="debt-brand-text">
+            <h1 class="debt-shop-name">{{ activeShop === 'shop2' ? 'قسم النواشف' : 'حلويات عبمبر الزروق' }}</h1>
+            <p class="debt-subtitle">كشف الإنتاج والمبيعات — أصناف غير مخصصة لشيف</p>
+          </div>
+        </div>
+        <div class="debt-header-badge prod-chef-badge">بدون شيف ({{ productionReportData.unassigned.length }})</div>
       </div>
 
-      <!-- Official Report Footer & Signatures -->
+      <div class="debt-divider"></div>
+
+      <div class="debt-meta">
+        <div class="debt-meta-row">
+          <span class="debt-meta-label">الفترة:</span>
+          <span class="debt-meta-val debt-date-pill">
+            {{ productionReportFilters.dateFrom && productionReportFilters.dateTo ? ('من ' + formatArabicDate(productionReportFilters.dateFrom) + ' إلى ' + formatArabicDate(productionReportFilters.dateTo)) : 'جميع المبيعات المسجلة' }}
+          </span>
+        </div>
+        <div class="debt-meta-row">
+          <span class="debt-meta-label">تاريخ الإصدار:</span>
+          <span class="debt-meta-val text-mono">{{ productionPrintTimestamp }}</span>
+        </div>
+      </div>
+
+      <div class="debt-kpi-grid prod-unassigned-kpis">
+        <div class="debt-kpi-card">
+          <span class="debt-kpi-label">عدد الأصناف</span>
+          <span class="debt-kpi-val text-mono">{{ productionReportData.unassigned.length }}</span>
+        </div>
+        <div class="debt-kpi-card">
+          <span class="debt-kpi-label">إجمالي القطع</span>
+          <span class="debt-kpi-val text-mono text-primary">{{ formatQty(productionReportData.unassigned.reduce((s, u) => s + (Number(u.qty) || 0), 0)) }}</span>
+        </div>
+        <div class="debt-kpi-card highlight-green">
+          <span class="debt-kpi-label">إجمالي المبيعات</span>
+          <span class="debt-kpi-val text-mono text-success">{{ formatCurrency(productionReportData.unassigned.reduce((s, u) => s + (Number(u.revenue) || 0), 0)) }}</span>
+        </div>
+      </div>
+
+      <table class="debt-report-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">ت</th>
+            <th style="width: 53%;">اسم الصنف</th>
+            <th style="width: 18%;">الكمية</th>
+            <th style="width: 22%;">المبيعات</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(u, uIdx) in productionReportData.unassigned" :key="u.name">
+            <td class="text-center text-mono text-muted">{{ uIdx + 1 }}</td>
+            <td class="font-bold">{{ u.name }}</td>
+            <td class="text-mono text-bold">{{ formatQty(u.qty) }}</td>
+            <td class="text-mono text-success text-bold">{{ formatCurrency(u.revenue) }}</td>
+          </tr>
+        </tbody>
+      </table>
+
       <div class="a4-end-block">
         <div class="debt-report-footer">
           <div class="debt-signature-block">
             <span class="sig-label">المسؤول عن الإنتاج:</span>
-            <span class="sig-line">.....................................</span>
+            <span class="sig-line">............................</span>
           </div>
           <div class="debt-stamp-block">
             <span class="sig-label">خاتم وتوقيع الإدارة:</span>
-            <span class="sig-line">.....................................</span>
+            <span class="sig-line">............................</span>
           </div>
         </div>
-        
+
         <div class="debt-watermark-row">
-          <span>تم استخراج هذا التقرير المالي آلياً عبر نظام المنيو الإلكتروني — تقرير إنتاج الشيفات</span>
+          <span>تم استخراج كشف الأصناف غير المخصصة آلياً عبر نظام المنيو الإلكتروني — A5</span>
         </div>
       </div>
     </div>
@@ -6144,6 +6242,7 @@ export default {
     });
     const isLoadingReport = ref(false);
     const printingProductionReport = ref(false);
+    const productionPrintTimestamp = ref('');
 
     // Product form bindings
     const editingProduct = reactive({
@@ -7591,7 +7690,7 @@ export default {
           size: '210mm 297mm' // A4 Portrait
         },
         productionReport: {
-          size: '210mm 297mm' // A4 Portrait
+          size: '148mm 210mm' // A5 Portrait
         },
         analytics: {
           size: '210mm 297mm' // A4 Portrait
@@ -8831,6 +8930,7 @@ export default {
 
     const printProductionReport = async () => {
       setPrintPageSize('productionReport');
+      productionPrintTimestamp.value = new Date().toLocaleString('ar-LY');
       printingProductionReport.value = true;
       await nextTick();
       await waitForPrintImages('.print-production-report-wrapper');
@@ -11416,6 +11516,7 @@ const closeSuggestionsWithDelay = () => {
       productionReportData,
       isLoadingReport,
       printingProductionReport,
+      productionPrintTimestamp,
       openAddChefModal,
       openEditChefModal,
       saveChef,
@@ -20567,48 +20668,148 @@ select.form-control {
     display: block !important;
     position: relative;
     width: 100%;
-    background: #ffffff;
+    padding: 0;
+    margin: 0;
+    background: transparent;
   }
 
   .production-report-page {
-    /* page: productionReport */
-    width: 210mm;
-    max-width: 210mm;
+    display: block !important;
+    width: 100%;
+    max-width: 148mm;
     margin: 0 auto;
-    padding: 8mm 10mm;
+    padding: 4.5mm 5.5mm;
     box-sizing: border-box;
     font-family: 'Cairo', sans-serif;
     direction: rtl;
     background: #ffffff !important;
     color: #000000 !important;
     overflow-x: hidden;
+    page-break-after: always;
+    break-after: page;
+    page-break-inside: auto;
+    break-inside: auto;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }
 
-  .chef-print-section {
-    margin-bottom: 14px;
-    page-break-inside: auto;
-    break-inside: auto;
+  .production-report-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
-  .chef-print-heading {
-    background: #f1f5f9 !important;
-    border: 1.5px solid #000000 !important;
-    border-radius: 6px;
-    padding: 6px 12px;
-    margin-bottom: 6px;
-    display: flex;
-    justify-content: space-between;
+  /* Compact A5 proportions scoped strictly to Production Report pages */
+  .print-production-report-wrapper .debt-header {
+    gap: 4px 8px;
+    margin-bottom: 4px;
+  }
+
+  .print-production-report-wrapper .debt-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .print-production-report-wrapper .debt-shop-name {
+    font-size: 11.5pt;
+    line-height: 1.2;
+  }
+
+  .print-production-report-wrapper .debt-subtitle {
+    font-size: 7.8pt;
+    margin-top: 1px;
+  }
+
+  .print-production-report-wrapper .debt-header-badge.prod-chef-badge {
+    display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    page-break-after: avoid;
-    break-after: avoid;
-    page-break-inside: avoid;
-    break-inside: avoid;
+    gap: 4px;
+    font-size: 8.2pt;
+    font-weight: 900;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #f1f5f9 !important;
+    color: #000000 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .print-production-report-wrapper .prod-page-counter {
+    font-size: 7.4pt;
+    opacity: 0.85;
+  }
+
+  .print-production-report-wrapper .debt-divider {
+    height: 1.5px;
+    margin: 4px 0 5px;
+  }
+
+  .print-production-report-wrapper .debt-meta {
+    padding: 4px 8px;
+    font-size: 7.5pt;
+    margin-bottom: 6px;
+    gap: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .print-production-report-wrapper .debt-kpi-grid {
+    gap: 4px;
+    margin-bottom: 7px;
+  }
+
+  .print-production-report-wrapper .debt-kpi-grid.prod-unassigned-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .print-production-report-wrapper .debt-kpi-card {
+    padding: 4px 4px;
+    border-radius: 6px;
+  }
+
+  .print-production-report-wrapper .debt-kpi-label {
+    font-size: 6.8pt;
+    margin-bottom: 1px;
+  }
+
+  .print-production-report-wrapper .debt-kpi-val {
+    font-size: 9pt;
+  }
+
+  .print-production-report-wrapper .debt-report-table {
+    font-size: 7.8pt;
+    margin-bottom: 8px;
+  }
+
+  .print-production-report-wrapper .debt-report-table th {
+    padding: 4px 4px;
+    font-size: 7.6pt;
+  }
+
+  .print-production-report-wrapper .debt-report-table td {
+    padding: 3.5px 4px;
+    line-height: 1.3;
+  }
+
+  .print-production-report-wrapper .debt-grand-total-row td {
+    font-size: 8.2pt;
+    padding: 5px 4px;
+  }
+
+  .print-production-report-wrapper .debt-report-footer {
+    margin-top: 8px;
+    padding-top: 6px;
+  }
+
+  .print-production-report-wrapper .debt-signature-block,
+  .print-production-report-wrapper .debt-stamp-block {
+    gap: 10px;
+    font-size: 7.8pt;
+  }
+
+  .print-production-report-wrapper .debt-watermark-row {
+    margin-top: 6px;
+    padding-top: 4px;
+    font-size: 6.8pt;
   }
 
   .admin-layout.is-printing-analytics {
