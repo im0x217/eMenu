@@ -8,6 +8,7 @@ import { lockBodyScroll, unlockBodyScroll, trapTabKey, restoreElementFocus } fro
 const confirmStore = useConfirmStore();
 const dialogRef = ref(null);
 const confirmBtnRef = ref(null);
+const cancelBtnRef = ref(null);
 let triggerElement = null;
 let cleanupGesture = null;
 let hasScrollLock = false;
@@ -51,8 +52,12 @@ watch(
             handleCancel();
           });
         }
-        if (confirmBtnRef.value) {
-          confirmBtnRef.value.focus({ preventScroll: true });
+        const targetBtn =
+          confirmStore.variant === 'danger'
+            ? (cancelBtnRef.value || confirmBtnRef.value)
+            : confirmBtnRef.value;
+        if (targetBtn) {
+          targetBtn.focus({ preventScroll: true });
         }
       });
     } else {
@@ -138,6 +143,7 @@ onUnmounted(() => {
               {{ confirmStore.confirmText }}
             </button>
             <button
+              ref="cancelBtnRef"
               type="button"
               class="confirm-action-btn is-cancel"
               @click="handleCancel"
@@ -302,7 +308,7 @@ onUnmounted(() => {
 }
 
 .confirm-dialog-fade-leave-active .global-confirm-card {
-  transition: transform 0.18s cubic-bezier(0.4, 0, 1, 1), opacity 0.16s ease;
+  transition: transform 0.18s var(--ease-out), opacity 0.16s var(--ease-out);
 }
 
 .confirm-dialog-fade-enter-from,

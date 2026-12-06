@@ -173,8 +173,6 @@
 import { ref, reactive, nextTick, onBeforeUnmount } from 'vue';
 import { useToastStore } from '../stores/toast';
 import { useConfirmStore } from '../stores/confirm';
-import Cropper from 'cropperjs';
-import 'cropperjs/dist/cropper.css';
 
 export default {
   name: 'AdminCarouselTab',
@@ -259,7 +257,11 @@ export default {
         cropperImageSrc.value = e.target.result;
         emit('update:cropperOpen', true);
 
-        nextTick(() => {
+        nextTick(async () => {
+          const [{ default: Cropper }] = await Promise.all([
+            import('cropperjs'),
+            import('cropperjs/dist/cropper.css')
+          ]);
           if (cropperInstance) {
             cropperInstance.destroy();
           }
@@ -490,7 +492,7 @@ export default {
   text-align: center;
   cursor: pointer;
   background: #f8fafc;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .image-dropzone:hover,

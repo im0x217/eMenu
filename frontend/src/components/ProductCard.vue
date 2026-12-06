@@ -623,7 +623,6 @@ const handleCardPointerLeave = () => {
     transparent 100%
   );
   animation: shimmer 1.6s infinite ease-in-out;
-  will-change: transform;
 }
 
 @keyframes shimmer {
@@ -642,7 +641,6 @@ const handleCardPointerLeave = () => {
   transform: scale(1.03);
   transition: opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1), transform 0.45s ease;
   z-index: 2;
-  will-change: opacity, transform;
 }
 
 .product-image.loaded {
@@ -1060,7 +1058,7 @@ const handleCardPointerLeave = () => {
   cursor: pointer;
   touch-action: manipulation;
   box-shadow: 0 4px 14px rgba(var(--primary-color-rgb, 217, 119, 6), 0.35);
-  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.22s var(--ease-out), box-shadow 0.2s ease, opacity 0.18s ease;
 }
 
 /* Shop 1 Theme: Warm Gold/Amber gradient with white text */

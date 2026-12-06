@@ -1254,8 +1254,8 @@ watch(carouselItems, (newItems) => {
 
 .search-box-wrapper.is-scrolled-sticky {
   background: rgba(255, 253, 249, 0.94);
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(190%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
   border-color: rgba(var(--primary-color-rgb), 0.20);
   box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
 }
@@ -1941,7 +1941,7 @@ watch(carouselItems, (newItems) => {
 }
 
 .modal-sheet-leave-active {
-  animation: modalBackdropFadeOut 0.22s ease-in both !important;
+  animation: modalBackdropFadeOut 0.22s var(--ease-out) both !important;
   will-change: opacity;
 }
 
@@ -1961,7 +1961,7 @@ watch(carouselItems, (newItems) => {
   }
 
   .modal-sheet-leave-active {
-    animation: modalBackdropFadeOut 0.28s ease-in both !important;
+    animation: modalBackdropFadeOut 0.28s var(--ease-out) both !important;
   }
 
   .modal-sheet-enter-active .modal-content {

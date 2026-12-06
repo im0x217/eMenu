@@ -1,9 +1,8 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useCartStore } from '../stores/cart';
 import { triggerHaptic } from '../utils/haptics';
-import { gsap } from 'gsap';
 
 const router = useRouter();
 const route = useRoute();
@@ -14,6 +13,7 @@ const isShimmering = ref(false);
 const qtyTickDir = ref('qty-up');
 let bounceTimer = null;
 let shimmerTimer = null;
+let priceRafId = null;
 
 const showBar = computed(() => {
   // Don't show the bar if we are already on the cart page or if the cart is empty
@@ -26,30 +26,55 @@ const totalItems = computed(() => {
 
 const totalPrice = computed(() => cartStore.cartTotal);
 
-// Smooth GSAP Odometer for Cart Total Price
-const tweenedPriceObj = { val: Number(cartStore.cartTotal) || 0 };
-const animatedPrice = ref(Number(cartStore.cartTotal) || 0);
+// Smooth rAF ease-out Odometer for Cart Total Price (avoids pulling GSAP into root preload)
+let currentTweenVal = Number(cartStore.cartTotal) || 0;
+const animatedPrice = ref(currentTweenVal);
 
 watch(totalPrice, (newVal) => {
   const target = Number(newVal) || 0;
+  if (priceRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(priceRafId);
+    priceRafId = null;
+  }
   const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (prefersReduced) {
+  if (prefersReduced || typeof requestAnimationFrame !== 'function') {
+    currentTweenVal = target;
     animatedPrice.value = target;
     return;
   }
-  gsap.to(tweenedPriceObj, {
-    val: target,
-    duration: 0.42,
-    ease: 'power2.out',
-    overwrite: true,
-    onUpdate: () => {
-      // Preserve integer vs decimal precision cleanly
-      animatedPrice.value = Number.isInteger(target)
-        ? Math.round(tweenedPriceObj.val)
-        : Math.round(tweenedPriceObj.val * 100) / 100;
+  const startVal = currentTweenVal;
+  if (startVal === target) {
+    animatedPrice.value = target;
+    return;
+  }
+  const duration = 420;
+  const startTime = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    currentTweenVal = startVal + (target - startVal) * eased;
+    animatedPrice.value = Number.isInteger(target)
+      ? Math.round(currentTweenVal)
+      : Math.round(currentTweenVal * 100) / 100;
+    if (progress < 1) {
+      priceRafId = requestAnimationFrame(step);
+    } else {
+      priceRafId = null;
+      currentTweenVal = target;
+      animatedPrice.value = target;
     }
-  });
+  };
+  priceRafId = requestAnimationFrame(step);
 }, { immediate: true });
+
+onUnmounted(() => {
+  if (priceRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(priceRafId);
+    priceRafId = null;
+  }
+  if (bounceTimer) clearTimeout(bounceTimer);
+  if (shimmerTimer) clearTimeout(shimmerTimer);
+});
 
 watch(totalItems, (newVal, oldVal) => {
   if (newVal !== oldVal && newVal > 0) {
@@ -135,8 +160,8 @@ const handleNavigateToCart = () => {
   overflow: hidden;
   touch-action: manipulation;
   background: rgba(255, 253, 249, 0.92);
-  backdrop-filter: blur(24px) saturate(1.9);
-  -webkit-backdrop-filter: blur(24px) saturate(1.9);
+  backdrop-filter: blur(14px) saturate(1.9);
+  -webkit-backdrop-filter: blur(14px) saturate(1.9);
   border: 1px solid rgba(255, 255, 255, 0.78);
   border-top: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow: 0 12px 32px rgba(44, 37, 32, 0.14), 0 2px 10px rgba(var(--primary-color-rgb), 0.14);
@@ -283,7 +308,7 @@ const handleNavigateToCart = () => {
 }
 
 .slide-up-leave-active {
-  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease-in;
+  transition: transform 0.28s var(--ease-out), opacity 0.22s var(--ease-out);
 }
 
 .slide-up-enter-from,

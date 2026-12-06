@@ -44,7 +44,15 @@ export const tokens = {
     "box-shadow-lg": "0 8px 24px rgba(44, 37, 32, 0.08), 0 2px 8px rgba(44, 37, 32, 0.04)",
     "box-shadow-xl": "0 16px 40px rgba(44, 37, 32, 0.1), 0 4px 12px rgba(44, 37, 32, 0.05)",
     "touch-target-min": "48px",
-    "touch-target-clearance": "8px"
+    "touch-target-clearance": "8px",
+    "motion-ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
+    "motion-ease-in-out": "cubic-bezier(0.77, 0, 0.175, 1)",
+    "motion-ease-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
+    "motion-duration-press": "140ms",
+    "motion-duration-popover": "180ms",
+    "motion-duration-dropdown": "200ms",
+    "motion-duration-modal": "220ms",
+    "motion-duration-sheet": "300ms"
   },
   "component": {
     "product-card-aspect-ratio": "4 / 3",

@@ -1,11 +1,11 @@
 <script setup>
-import { onMounted, computed } from 'vue';
+import { onMounted, computed, defineAsyncComponent } from 'vue';
 import { useRoute } from 'vue-router';
 import BottomNav from './components/BottomNav.vue';
 import BottomCartBar from './components/BottomCartBar.vue';
 import Toast from './components/Toast.vue';
-import SetPasswordModal from './components/SetPasswordModal.vue';
-import ConfirmDialogModal from './components/ConfirmDialogModal.vue';
+const SetPasswordModal = defineAsyncComponent(() => import('./components/SetPasswordModal.vue'));
+const ConfirmDialogModal = defineAsyncComponent(() => import('./components/ConfirmDialogModal.vue'));
 import { useFavoritesStore } from './stores/favorites';
 import { useAuthStore } from './stores/auth';
 
@@ -89,8 +89,8 @@ onMounted(() => {
 
 .view-spring-leave-active {
   transition:
-    opacity 0.16s cubic-bezier(0.4, 0, 1, 1),
-    transform 0.18s cubic-bezier(0.4, 0, 1, 1);
+    opacity 0.16s var(--ease-out),
+    transform 0.18s var(--ease-out);
   will-change: opacity, transform;
 }
 

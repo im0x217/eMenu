@@ -39,18 +39,6 @@
 
       <!-- Card Content Body -->
       <div class="p-4">
-        <div v-if="chefs.length === 0" class="empty-chefs-placeholder text-center py-5">
-          <div class="empty-icon-circle mx-auto mb-3">
-            <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>
-          </div>
-          <h4 class="text-bold mb-2">لا يوجد شيفات مسجلين حتى الآن</h4>
-          <p class="text-muted mb-3" style="max-width: 420px; margin: 0 auto 16px auto;">أضف شيفات لتوزيع منتجات القائمة عليهم ومتابعة إنتاج ومبيعات كل شيف بدقة متناهية.</p>
-          <button @click="$emit('open-add-chef')" class="btn btn-primary">
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" class="me-1"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-            إضافة الشيف الأول
-          </button>
-        </div>
-
         <!-- SKELETON CHEFS GRID -->
         <div v-if="chefsLoading" class="chefs-cards-grid">
           <div v-for="i in 3" :key="'chef-skel-' + i" class="chef-card glass-panel skeleton-card p-3">
@@ -73,8 +61,20 @@
           </div>
         </div>
 
+        <div v-else-if="chefs.length === 0" class="empty-chefs-placeholder text-center py-5">
+          <div class="empty-icon-circle mx-auto mb-3">
+            <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>
+          </div>
+          <h4 class="text-bold mb-2">لا يوجد شيفات مسجلين حتى الآن</h4>
+          <p class="text-muted mb-3" style="max-width: 420px; margin: 0 auto 16px auto;">أضف شيفات لتوزيع منتجات القائمة عليهم ومتابعة إنتاج ومبيعات كل شيف بدقة متناهية.</p>
+          <button @click="$emit('open-add-chef')" class="btn btn-primary">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" class="me-1"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            إضافة الشيف الأول
+          </button>
+        </div>
+
         <!-- Chefs Grid -->
-        <div v-else-if="chefs.length > 0" class="chefs-cards-grid">
+        <div v-else class="chefs-cards-grid">
           <div v-for="chef in chefs" :key="chef._id" class="chef-card glass-panel animate-scale-in">
             <div class="chef-card-header">
               <div class="chef-avatar">{{ (chef.name || 'ش').charAt(0) }}</div>
@@ -427,7 +427,7 @@
               </div>
               <div class="kpi-box-content">
                 <span class="kpi-box-title">صافي الأرباح التقديرية</span>
-                <span class="kpi-box-number text-mono text-dark">{{ formatCurrency(Math.max(0, (reportData.grandTotalRevenue || 0) - (reportData.grandTotalCost || 0))) }}</span>
+                <span class="kpi-box-number text-mono" :class="((reportData.grandTotalRevenue || 0) - (reportData.grandTotalCost || 0)) < 0 ? 'text-danger' : 'text-dark'"><span dir="ltr">{{ formatCurrency((reportData.grandTotalRevenue || 0) - (reportData.grandTotalCost || 0)) }}</span></span>
               </div>
             </div>
           </div>
@@ -459,7 +459,7 @@
                   </div>
                   <div class="header-stat-tag highlight">
                     <span class="lbl">الربح:</span>
-                    <strong class="val text-mono text-primary">{{ formatCurrency(Math.max(0, cReport.totalRevenue - cReport.totalCost)) }}</strong>
+                    <strong class="val text-mono" :class="((cReport.totalRevenue || 0) - (cReport.totalCost || 0)) < 0 ? 'text-danger' : 'text-primary'" dir="ltr">{{ formatCurrency((cReport.totalRevenue || 0) - (cReport.totalCost || 0)) }}</strong>
                   </div>
                 </div>
               </div>
@@ -493,7 +493,7 @@
                       <td class="text-mono text-bold">{{ formatQty(p.qty) }}</td>
                       <td class="text-mono text-danger">{{ formatCurrency(p.cost) }}</td>
                       <td class="text-mono text-success text-bold">{{ formatCurrency(p.revenue) }}</td>
-                      <td class="text-mono text-primary text-bold">{{ formatCurrency(Math.max(0, p.revenue - p.cost)) }}</td>
+                      <td class="text-mono text-bold" :class="((p.revenue || 0) - (p.cost || 0)) < 0 ? 'text-danger' : 'text-primary'"><span dir="ltr">{{ formatCurrency((p.revenue || 0) - (p.cost || 0)) }}</span></td>
                     </tr>
                   </tbody>
                 </table>
@@ -524,7 +524,7 @@
                       </div>
                       <div class="mob-metric-item highlight">
                         <span class="lbl">الربح:</span>
-                        <span class="val text-mono text-primary font-bold">{{ formatCurrency(Math.max(0, p.revenue - p.cost)) }}</span>
+                        <span class="val text-mono font-bold" :class="((p.revenue || 0) - (p.cost || 0)) < 0 ? 'text-danger' : 'text-primary'"><span dir="ltr">{{ formatCurrency((p.revenue || 0) - (p.cost || 0)) }}</span></span>
                       </div>
                     </div>
                     <div class="mob-prod-rep-hint">
@@ -1715,7 +1715,7 @@ select.form-control:focus {
   font-size: 0.88rem;
   font-weight: 750;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   box-sizing: border-box;
   text-align: center;
 }

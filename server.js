@@ -44,6 +44,7 @@ const {
   resolveEffectiveUnitPrice,
   normalizeOrderQuantity,
 } = require("./src/domain/pricing");
+const { attachDisplayImages } = require("./src/domain/catalog");
 const { createRateLimiter } = require("./src/middleware/rateLimit");
 const { registerDebugRoutes } = require("./src/domains/debug/routes");
 const {
@@ -1622,17 +1623,7 @@ app.get("/api/products", checkMongoDB, async (req, res) => {
       .toArray();
     
     // Handle missing images - S3 images are public and directly accessible
-    const productsWithUrls = await Promise.all(products.map(async (product) => {
-      const imageData = getDisplayImage(product);
-      
-      // If it's S3, the URL is directly accessible (public-read ACL)
-      if (product.img && product.img.includes('amazonaws.com')) {
-        console.log("[S3 IMAGE] Using direct URL for:", product.name);
-        imageData.imgSigned = product.img;  // No signing needed, images are public
-      }
-      
-      return { ...product, ...imageData };
-    }));
+    const productsWithUrls = attachDisplayImages(products, getDisplayImage);
     
     res.json(productsWithUrls);
   } catch (err) {
@@ -2238,17 +2229,7 @@ app.get("/api/shop2/products", checkMongoDB, async (req, res) => {
       .toArray();
     
     // Handle missing images - S3 images are public and directly accessible
-    const productsWithUrls = await Promise.all(products.map(async (product) => {
-      const imageData = getDisplayImage(product);
-      
-      // If it's S3, the URL is directly accessible (public-read ACL)
-      if (product.img && product.img.includes('amazonaws.com')) {
-        console.log("[S3 IMAGE] Using direct URL for:", product.name);
-        imageData.imgSigned = product.img;  // No signing needed, images are public
-      }
-      
-      return { ...product, ...imageData };
-    }));
+    const productsWithUrls = attachDisplayImages(products, getDisplayImage);
     
     res.json(productsWithUrls);
   } catch (err) {
@@ -7162,17 +7143,22 @@ const connectWithRetry = async () => {
     // Product, category & tag indexes (compound category+subCategory covers single-field category queries)
     safeIndex(productsCollection, { category: 1, subCategory: 1 });
     safeIndex(productsCollection, { tags: 1 });
+    safeIndex(productsCollection, { name: 1 });
     safeIndex(categoriesCollection, { name: 1 }, { unique: true });
     safeIndex(tagsCollection, { name: 1 }, { unique: true });
     safeIndex(productsCollection2, { category: 1, subCategory: 1 });
     safeIndex(productsCollection2, { tags: 1 });
+    safeIndex(productsCollection2, { name: 1 });
+    safeIndex(productsCollection2, { "inventoryLink.recordId": 1 }, { partialFilterExpression: { "inventoryLink.recordId": { $exists: true } } });
     safeIndex(categoriesCollection2, { name: 1 }, { unique: true });
     safeIndex(tagsCollection2, { name: 1 }, { unique: true });
 
     // Customer & favorites indexes
     safeIndex(customersCollection, { phone: 1 }, { unique: true });
     safeIndex(customersCollection, { outstandingBalance: -1 });
+    safeIndex(customersCollection, { lastActive: -1, createdAt: -1 });
     safeIndex(favoritesCollection, { phone: 1, productId: 1, shop: 1 }, { unique: true });
+    safeIndex(favoritesCollection, { shop: 1, productId: 1 });
 
     // Order indexes (compound customerInfo.phone+createdAt covers single-field phone lookups)
     safeIndex(ordersCollection, { orderNumber: 1 });
@@ -7207,6 +7193,7 @@ const connectWithRetry = async () => {
     safeIndex(employeesCollection, { jobId: 1 });
     safeIndex(employeeTransactionsCollection, { employeeId: 1, monthKey: 1, createdAt: -1 });
     safeIndex(employeeTransactionsCollection, { monthKey: 1, branch: 1, createdAt: -1 });
+    safeIndex(employeeTransactionsCollection, { monthKey: 1, branch: 1, date: -1, createdAt: -1 });
     safeIndex(employeeTransactionsCollection, { txNumber: 1 });
     safeIndex(backupsCollection, { createdAt: -1 });
 
@@ -7218,6 +7205,7 @@ const connectWithRetry = async () => {
     // Payment collection indexes
     safeIndex(paymentsCollection, { customerPhone: 1, createdAt: -1 });
     safeIndex(paymentsCollection, { createdAt: -1 });
+    safeIndex(paymentsCollection, { shop: 1, createdAt: -1 });
     safeIndex(paymentsCollection, { "distributedTo.orderId": 1 });
 
     // Initialize order counter and backfill legacy orders without orderNumber

@@ -303,6 +303,25 @@
         <p>جاري تحميل بيانات المستودع والمخزون…</p>
       </div>
 
+      <div v-else-if="loadError" class="inv-empty-state inv-error-state">
+        <div class="inv-empty-icon inv-error-icon">
+          <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </div>
+        <h3>تعذر تحميل بيانات المخزون</h3>
+        <p>حدث خطأ أثناء الاتصال بالمستودع، يرجى المحاولة مرة أخرى.</p>
+        <button
+          type="button"
+          class="inv-btn inv-btn-primary"
+          @click="fetchInventory(true)"
+        >
+          إعادة المحاولة
+        </button>
+      </div>
+
       <div v-else-if="filteredItems.length === 0" class="inv-empty-state">
         <div class="inv-empty-icon">
           <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -946,6 +965,7 @@ export default {
     // State
     const items = ref([]);
     const loading = ref(true);
+    const loadError = ref(false);
     const isRefreshing = ref(false);
     const searchQuery = ref('');
     const selectedCategory = ref('all');
@@ -1032,6 +1052,7 @@ export default {
 
     // Fetch Inventory Data
     const fetchInventory = async (isManual = false) => {
+      loadError.value = false;
       if (isManual) isRefreshing.value = true;
       try {
         const shopParam = encodeURIComponent(props.activeShop || 'shop2');
@@ -1094,6 +1115,7 @@ export default {
             updated: r.updated || ''
           }));
         } catch (pbErr) {
+          loadError.value = true;
           toast.show('تعذر تحميل بيانات المخزون من المستودع', 'warning');
         }
       } finally {
@@ -1478,6 +1500,7 @@ export default {
     return {
       items,
       loading,
+      loadError,
       isRefreshing,
       searchQuery,
       selectedCategory,
@@ -1667,7 +1690,7 @@ export default {
   font-weight: 800;
   font-family: 'Cairo', sans-serif !important;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
   border: 1px solid transparent;
   white-space: nowrap;
   touch-action: manipulation;
@@ -1901,7 +1924,7 @@ export default {
   font-family: 'Cairo', sans-serif !important;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 .inv-segment-btn.active {
   background: #ffffff;
@@ -1953,7 +1976,7 @@ export default {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .inv-cat-pill:hover {
   background: #e2e8f0;
@@ -2007,7 +2030,7 @@ export default {
   padding: 3px 8px;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .inv-sort-btn:hover {
   background: #e2e8f0;
@@ -2169,7 +2192,7 @@ export default {
   justify-content: center;
   cursor: pointer;
   font-family: 'Cairo', sans-serif !important;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .inv-stepper-btn::before {
@@ -2258,7 +2281,7 @@ export default {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .inv-icon-btn:hover {
   background: #f1f5f9;
@@ -2683,7 +2706,7 @@ export default {
   font-weight: 800;
   font-size: 0.9rem;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .inv-delta-btn.delta-neg {
   background: #fee2e2;
@@ -2742,6 +2765,15 @@ export default {
   align-items: center;
   justify-content: center;
   margin: 0 auto 12px;
+}
+
+.inv-error-state {
+  border-color: var(--status-expired-border);
+}
+
+.inv-error-icon {
+  background: var(--status-expired-bg);
+  color: var(--color-danger-badge);
 }
 
 /* ============================================================

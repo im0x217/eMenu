@@ -2037,7 +2037,7 @@ const handleClearCart = () => {
 }
 
 .confirm-modal-fade-leave-active {
-  animation: modalBackdropFadeOut 0.22s ease-in both !important;
+  animation: modalBackdropFadeOut 0.22s var(--ease-out) both !important;
   will-change: opacity;
 }
 
@@ -2057,7 +2057,7 @@ const handleClearCart = () => {
   }
 
   .confirm-modal-fade-leave-active {
-    animation: modalBackdropFadeOut 0.28s ease-in both !important;
+    animation: modalBackdropFadeOut 0.28s var(--ease-out) both !important;
   }
 
   .confirm-modal-fade-enter-active .confirm-modal-card {

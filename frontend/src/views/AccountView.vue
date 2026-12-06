@@ -974,7 +974,7 @@ const handleResendWhatsApp = () => {
   font-weight: 800;
   cursor: pointer;
   align-self: flex-start;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-set-pwd-quick:hover {
@@ -1013,7 +1013,7 @@ const handleResendWhatsApp = () => {
   font-size: 0.86rem;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), transform 0.16s var(--ease-out);
   box-sizing: border-box;
 }
 
@@ -1091,7 +1091,7 @@ const handleResendWhatsApp = () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .balance-hero-card.is-clear {
@@ -1197,7 +1197,7 @@ const handleResendWhatsApp = () => {
   font-weight: 800;
   border-radius: 9px;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
 }
 
 .auth-tab-btn.active {
@@ -1235,7 +1235,7 @@ const handleResendWhatsApp = () => {
   font-size: 16px;
   color: #0f172a;
   background: #ffffff;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-sizing: border-box;
 }
 
@@ -1295,7 +1295,7 @@ const handleResendWhatsApp = () => {
   font-size: 0.96rem;
   font-weight: 850;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), opacity 0.2s ease;
   box-shadow: 0 4px 14px rgba(217, 119, 6, 0.3);
 }
 
@@ -1481,7 +1481,7 @@ const handleResendWhatsApp = () => {
   font-weight: 750;
   padding: 3px 8px;
   border-radius: 8px;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .order-print-pill.is-printed {
@@ -1749,7 +1749,7 @@ const handleResendWhatsApp = () => {
 /* Transitions */
 .expand-items-enter-active,
 .expand-items-leave-active {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: max-height 0.25s var(--ease-out), opacity 0.22s var(--ease-out);
   overflow: hidden;
 }
 
@@ -1792,7 +1792,7 @@ const handleResendWhatsApp = () => {
   font-weight: 750;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(37, 211, 102, 0.25);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), transform 0.16s var(--ease-out);
 }
 
 .btn-order-whatsapp-details:hover {
@@ -1828,7 +1828,7 @@ const handleResendWhatsApp = () => {
   font-size: 0.82rem;
   font-weight: 750;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.16s ease;
 }
 
 .btn-confirm-received-subtle::before {
@@ -1865,7 +1865,7 @@ const handleResendWhatsApp = () => {
   font-size: 0.82rem;
   font-weight: 750;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.16s ease;
 }
 
 .btn-edit-order-subtle::before {
@@ -2028,7 +2028,7 @@ const handleResendWhatsApp = () => {
   font-size: 0.86rem;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .btn-copy {

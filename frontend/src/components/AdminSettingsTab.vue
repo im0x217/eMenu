@@ -55,9 +55,21 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-if="backups.length === 0">
+                <tr v-if="backupsLoading">
+                  <td colspan="4" class="text-center p-4 text-muted">جاري تحميل سجل النسخ الاحتياطية…</td>
+                </tr>
+                <tr v-else-if="backupsError">
+                  <td colspan="4" class="text-center p-4">
+                    <div class="d-flex flex-column align-items-center gap-2">
+                      <span class="text-danger font-bold">{{ backupsError }}</span>
+                      <button type="button" class="btn btn-outline" @click="fetchBackups">إعادة المحاولة</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-else-if="backups.length === 0">
                   <td colspan="4" class="text-center p-4 text-muted">لا توجد نسخ احتياطية محفوظة بعد.</td>
                 </tr>
+                <template v-else>
                 <tr v-for="b in backups" :key="b._id">
                   <td class="text-mono font-bold">{{ new Date(b.createdAt).toLocaleString('ar-LY') }}</td>
                   <td>
@@ -89,6 +101,7 @@
                     </div>
                   </td>
                 </tr>
+                </template>
               </tbody>
             </table>
           </div>
@@ -183,6 +196,7 @@
           </div>
 
           <div class="modal-footer">
+            <button type="button" class="btn btn-outline" @click="closeResetModal">إلغاء</button>
             <button
               type="button"
               @click="confirmResetOrders"
@@ -214,6 +228,8 @@ export default {
     const toast = useToastStore();
     const confirmStore = useConfirmStore();
     const backups = ref([]);
+    const backupsLoading = ref(false);
+    const backupsError = ref('');
     const backupDir = ref('');
     const backupLoading = ref(false);
     const newBackupLabel = ref('');
@@ -222,6 +238,8 @@ export default {
     const resetLoading = ref(false);
 
     const fetchBackups = async () => {
+      backupsLoading.value = true;
+      backupsError.value = '';
       try {
         const res = await props.adminFetch('/api/admin/backups');
         if (res.ok) {
@@ -230,9 +248,14 @@ export default {
           if (data.backupDir) {
             backupDir.value = data.backupDir;
           }
+        } else {
+          backupsError.value = 'تعذر تحميل سجل النسخ الاحتياطية';
         }
       } catch (e) {
         console.error('Fetch backups error', e);
+        backupsError.value = 'تعذر الاتصال بالخادم لتحميل النسخ الاحتياطية';
+      } finally {
+        backupsLoading.value = false;
       }
     };
 
@@ -270,7 +293,10 @@ export default {
     const downloadBackup = (id, fileName) => {
       const url = `/api/admin/backup/${id}/download`;
       props.adminFetch(url)
-        .then((res) => res.blob())
+        .then((res) => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.blob();
+        })
         .then((blob) => {
           const dlUrl = window.URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -317,6 +343,10 @@ export default {
       emit('update:resetModalOpen', true);
     };
 
+    const closeResetModal = () => {
+      emit('update:resetModalOpen', false);
+    };
+
     const confirmResetOrders = async () => {
       if (resetConfirmText.value.trim() !== 'مسح البيانات') return;
       resetLoading.value = true;
@@ -352,16 +382,20 @@ export default {
 
     return {
       backups,
+      backupsLoading,
+      backupsError,
       backupDir,
       backupLoading,
       newBackupLabel,
       resetConfirmText,
       resetCustomerBalances,
       resetLoading,
+      fetchBackups,
       createBackup,
       downloadBackup,
       deleteBackup,
       openResetModal,
+      closeResetModal,
       confirmResetOrders
     };
   }

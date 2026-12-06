@@ -147,6 +147,7 @@
             </div>
 
             <div class="modal-footer mt-4">
+              <button type="button" class="btn btn-outline" @click="closeUserModal">إلغاء</button>
               <button type="submit" class="btn btn-primary btn-modal-save" :disabled="saving">
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 6px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
                 {{ saving ? 'جاري الحفظ…' : 'حفظ البيانات' }}
@@ -204,22 +205,30 @@ export default {
       }
     };
 
+    let seededByOpenCall = false;
+
     watch(
       () => props.modalOpen,
       (isOpen) => {
         if (isOpen) {
-          populateForm(props.initialUser);
+          if (!seededByOpenCall) {
+            populateForm(props.initialUser);
+          }
+          seededByOpenCall = false;
           nextTick(() => {
             if (!props.isMobileScreen && nameInputRef.value) {
               nameInputRef.value.focus();
             }
           });
+        } else {
+          seededByOpenCall = false;
         }
       },
       { immediate: true }
     );
 
     const openUserModal = (user = null) => {
+      seededByOpenCall = !props.modalOpen;
       populateForm(user);
       emit('update:modalOpen', true);
       nextTick(() => {
@@ -227,6 +236,10 @@ export default {
           nameInputRef.value.focus();
         }
       });
+    };
+
+    const closeUserModal = () => {
+      emit('update:modalOpen', false);
     };
 
     const saveUser = async () => {
@@ -289,6 +302,7 @@ export default {
       nameInputRef,
       editingUser,
       openUserModal,
+      closeUserModal,
       saveUser,
       deleteUser
     };

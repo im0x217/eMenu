@@ -331,7 +331,7 @@
     <div class="kpi-card" style="--kpi-delay: 0ms;">
       <div class="kpi-info">
         <span class="kpi-title">المبيعات</span>
-        <span class="kpi-value text-mono">{{ formatCurrency(animatedKpi.totalRevenue) }}</span>
+        <span ref="kpiRevenueEl" class="kpi-value text-mono">{{ formatCurrency(analyticsData.kpi?.totalRevenue || 0) }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
@@ -342,7 +342,7 @@
     <div class="kpi-card" style="--kpi-delay: 40ms;">
       <div class="kpi-info">
         <span class="kpi-title">المدفوع</span>
-        <span class="kpi-value text-mono">{{ formatCurrency(animatedKpi.totalPaid) }}</span>
+        <span ref="kpiPaidEl" class="kpi-value text-mono">{{ formatCurrency(analyticsData.kpi?.totalPaid || 0) }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
@@ -353,7 +353,7 @@
     <div class="kpi-card" style="--kpi-delay: 80ms;">
       <div class="kpi-info">
         <span class="kpi-title">المتبقي</span>
-        <span class="kpi-value text-mono">{{ formatCurrency(animatedKpi.totalRemaining) }}</span>
+        <span ref="kpiRemainingEl" class="kpi-value text-mono">{{ formatCurrency(analyticsData.kpi?.totalRemaining || 0) }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
@@ -364,7 +364,7 @@
     <div class="kpi-card" style="--kpi-delay: 120ms;">
       <div class="kpi-info">
         <span class="kpi-title">الطلبات</span>
-        <span class="kpi-value text-mono">{{ formatArabicPlural(animatedKpi.orderCount, 'order') }}</span>
+        <span ref="kpiOrderCountEl" class="kpi-value text-mono">{{ formatArabicPlural(analyticsData.kpi?.orderCount || 0, 'order') }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
@@ -375,7 +375,7 @@
     <div class="kpi-card" style="--kpi-delay: 160ms;">
       <div class="kpi-info">
         <span class="kpi-title">متوسط الطلب</span>
-        <span class="kpi-value text-mono">{{ formatCurrency(animatedKpi.avgOrderValue) }}</span>
+        <span ref="kpiAvgOrderEl" class="kpi-value text-mono">{{ formatCurrency(analyticsData.kpi?.avgOrderValue || 0) }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
@@ -386,7 +386,7 @@
     <div class="kpi-card" style="--kpi-delay: 200ms;">
       <div class="kpi-info">
         <span class="kpi-title">العملاء النشطون</span>
-        <span class="kpi-value text-mono">{{ formatArabicPlural(animatedKpi.activeCustomers, 'customer') }}</span>
+        <span ref="kpiActiveCustomersEl" class="kpi-value text-mono">{{ formatArabicPlural(analyticsData.kpi?.activeCustomers || 0, 'customer') }}</span>
       </div>
       <div class="kpi-icon-wrap">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
@@ -936,7 +936,7 @@
 </template>
 
 <script>
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { gsap } from 'gsap';
 import { formatLibyanPhone } from '../utils/phone';
 
@@ -1215,44 +1215,72 @@ export default {
       handleScrollCheck();
     };
 
-    const animatedKpi = reactive({
+    const kpiRevenueEl = ref(null);
+    const kpiPaidEl = ref(null);
+    const kpiRemainingEl = ref(null);
+    const kpiOrderCountEl = ref(null);
+    const kpiAvgOrderEl = ref(null);
+    const kpiActiveCustomersEl = ref(null);
+
+    const kpiTween = {
       totalRevenue: 0,
       totalPaid: 0,
       totalRemaining: 0,
       orderCount: 0,
       avgOrderValue: 0,
       activeCustomers: 0
-    });
+    };
+    let activeKpiTween = null;
+
+    const syncKpiDomText = () => {
+      if (kpiRevenueEl.value) kpiRevenueEl.value.textContent = props.formatCurrency(Math.round(kpiTween.totalRevenue));
+      if (kpiPaidEl.value) kpiPaidEl.value.textContent = props.formatCurrency(Math.round(kpiTween.totalPaid));
+      if (kpiRemainingEl.value) kpiRemainingEl.value.textContent = props.formatCurrency(Math.round(kpiTween.totalRemaining));
+      if (kpiOrderCountEl.value) kpiOrderCountEl.value.textContent = props.formatArabicPlural(Math.round(kpiTween.orderCount), 'order');
+      if (kpiAvgOrderEl.value) kpiAvgOrderEl.value.textContent = props.formatCurrency(Math.round(kpiTween.avgOrderValue));
+      if (kpiActiveCustomersEl.value) kpiActiveCustomersEl.value.textContent = props.formatArabicPlural(Math.round(kpiTween.activeCustomers), 'customer');
+    };
 
     const animateKpiCounters = () => {
       const kpi = props.analyticsData.kpi || {};
+      const targetRevenue = Number(kpi.totalRevenue) || 0;
+      const targetPaid = Number(kpi.totalPaid) || 0;
+      const targetRemaining = Number(kpi.totalRemaining) || 0;
+      const targetOrderCount = Number(kpi.orderCount) || 0;
+      const targetAvgOrder = Number(kpi.avgOrderValue) || 0;
+      const targetActiveCustomers = Number(kpi.activeCustomers) || 0;
+
+      if (activeKpiTween) {
+        activeKpiTween.kill();
+        activeKpiTween = null;
+      }
+
       const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (prefersReduced) {
-        animatedKpi.totalRevenue = Number(kpi.totalRevenue) || 0;
-        animatedKpi.totalPaid = Number(kpi.totalPaid) || 0;
-        animatedKpi.totalRemaining = Number(kpi.totalRemaining) || 0;
-        animatedKpi.orderCount = Number(kpi.orderCount) || 0;
-        animatedKpi.avgOrderValue = Number(kpi.avgOrderValue) || 0;
-        animatedKpi.activeCustomers = Number(kpi.activeCustomers) || 0;
+        kpiTween.totalRevenue = targetRevenue;
+        kpiTween.totalPaid = targetPaid;
+        kpiTween.totalRemaining = targetRemaining;
+        kpiTween.orderCount = targetOrderCount;
+        kpiTween.avgOrderValue = targetAvgOrder;
+        kpiTween.activeCustomers = targetActiveCustomers;
+        nextTick(syncKpiDomText);
         return;
       }
-      gsap.to(animatedKpi, {
-        totalRevenue: Number(kpi.totalRevenue) || 0,
-        totalPaid: Number(kpi.totalPaid) || 0,
-        totalRemaining: Number(kpi.totalRemaining) || 0,
-        orderCount: Number(kpi.orderCount) || 0,
-        avgOrderValue: Number(kpi.avgOrderValue) || 0,
-        activeCustomers: Number(kpi.activeCustomers) || 0,
+
+      activeKpiTween = gsap.to(kpiTween, {
+        totalRevenue: targetRevenue,
+        totalPaid: targetPaid,
+        totalRemaining: targetRemaining,
+        orderCount: targetOrderCount,
+        avgOrderValue: targetAvgOrder,
+        activeCustomers: targetActiveCustomers,
         duration: 0.72,
         ease: 'expo.out',
         overwrite: true,
-        onUpdate: () => {
-          animatedKpi.totalRevenue = Math.round(animatedKpi.totalRevenue);
-          animatedKpi.totalPaid = Math.round(animatedKpi.totalPaid);
-          animatedKpi.totalRemaining = Math.round(animatedKpi.totalRemaining);
-          animatedKpi.orderCount = Math.round(animatedKpi.orderCount);
-          animatedKpi.avgOrderValue = Math.round(animatedKpi.avgOrderValue);
-          animatedKpi.activeCustomers = Math.round(animatedKpi.activeCustomers);
+        onUpdate: syncKpiDomText,
+        onComplete: () => {
+          activeKpiTween = null;
+          syncKpiDomText();
         }
       });
     };
@@ -1308,7 +1336,11 @@ export default {
     );
 
     onUnmounted(() => {
-      gsap.killTweensOf(animatedKpi);
+      if (activeKpiTween) {
+        activeKpiTween.kill();
+        activeKpiTween = null;
+      }
+      gsap.killTweensOf(kpiTween);
       if (analyticsLatchTimer) clearTimeout(analyticsLatchTimer);
       detachScrollListeners();
     });
@@ -1525,7 +1557,12 @@ export default {
       isLowProductsInView,
       uxInsightsCardRef,
       isUxInsightsInView,
-      animatedKpi,
+      kpiRevenueEl,
+      kpiPaidEl,
+      kpiRemainingEl,
+      kpiOrderCountEl,
+      kpiAvgOrderEl,
+      kpiActiveCustomersEl,
       activeLowPerformingProducts,
       sortedTopProducts,
       activeTopFavorites,
@@ -1661,7 +1698,6 @@ export default {
   opacity: 0;
   transform: translateY(16px);
   transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: opacity, transform;
 }
 
 .chart-card:not(.skeleton-card).in-view {
@@ -1809,7 +1845,6 @@ export default {
 .svg-trend-area {
   opacity: 0;
   transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s;
-  will-change: opacity;
 }
 
 .svg-trend-area.show-area {
@@ -1820,7 +1855,6 @@ export default {
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
   transition: stroke-dashoffset 1.3s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: stroke-dashoffset;
 }
 
 .svg-trend-line.draw-line {
@@ -1833,7 +1867,6 @@ export default {
   transform-box: fill-box;
   transform-origin: center;
   transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-  will-change: transform, opacity;
 }
 
 .chart-dot-group.show-dot {
@@ -1890,7 +1923,6 @@ export default {
 .split-dual-segment {
   height: 100%;
   transition: width 0.9s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: width;
 }
 
 .segment-bulk {
@@ -1982,7 +2014,6 @@ export default {
   height: 100%;
   border-radius: 999px;
   transition: width 0.9s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: width;
 }
 
 .bar-chart-list {
@@ -2020,7 +2051,6 @@ export default {
   background: var(--chart-primary, #d97706);
   border-radius: 999px;
   transition: width 0.9s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: width;
 }
 
 .list-cards {
@@ -2071,7 +2101,6 @@ export default {
   background: var(--chart-primary, #d97706);
   border-radius: 999px;
   transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: width;
 }
 
 .phone-clean-link {
@@ -2575,7 +2604,6 @@ export default {
   box-shadow: 0 14px 35px rgba(15, 23, 42, 0.22) !important;
   display: block !important;
   animation: popoverMaterializeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both !important;
-  will-change: transform, opacity;
   transform: translateZ(0);
 }
 
@@ -2702,7 +2730,6 @@ export default {
 
 .top-customers-interactive-table .top-cust-row {
   opacity: 1;
-  will-change: opacity, transform;
 }
 
 .top-customers-interactive-table .top-cust-row.in-view {
@@ -3079,7 +3106,6 @@ export default {
 
 .top-products-interactive-table .clickable-product-row {
   opacity: 1;
-  will-change: opacity, transform;
 }
 
 .top-products-interactive-table .clickable-product-row.in-view {
@@ -3320,7 +3346,6 @@ export default {
   border-color 0.25s ease !important;
   opacity: 0;
   transform: translateY(12px);
-  will-change: opacity, transform;
   min-width: 0;
 }
 

@@ -1,9 +1,17 @@
 /* Main Design System */
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap');
 @import './tokens/tokens.css';
 
+@font-face {
+  font-family: 'Cairo Fallback';
+  src: local('Segoe UI'), local('Arial'), local('Tahoma');
+  size-adjust: 100%;
+  ascent-override: 112%;
+  descent-override: 42%;
+  line-gap-override: 0%;
+}
+
 :root {
-  font-family: 'Cairo', sans-serif;
+  font-family: 'Cairo', 'Cairo Fallback', sans-serif;
   line-height: 1.5;
   font-weight: 400;
 
@@ -19,7 +27,7 @@
 
 /* Global Unified Cairo Typography Enforcement */
 html, body, button, input, select, textarea {
-  font-family: 'Cairo', sans-serif;
+  font-family: 'Cairo', 'Cairo Fallback', sans-serif;
 }
 
 .text-mono {
@@ -81,6 +89,10 @@ html, body, button, input, select, textarea {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  --ease-out: var(--motion-ease-out);
+  --ease-in-out: var(--motion-ease-in-out);
+  --ease-drawer: var(--motion-ease-drawer);
 }
 
 /* Screen reader only utility (WCAG AA Accessibility) */
@@ -142,6 +154,15 @@ html, body, button, input, select, textarea {
   }
 }
 
+/* Enforce 16px inputs on all coarse-pointer touch devices (tablets & landscape phones) */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -173,10 +194,6 @@ html, body {
   position: relative;
   overscroll-behavior: none; /* Prevents viewport rubber-banding natively on iOS and Android */
   cursor: default; /* Prevents I-beam text cursor on static components */
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  user-select: none; /* Disables accidental selection highlights */
 }
 
 /* Allow text input carets and selection only on actual input fields */
@@ -188,13 +205,19 @@ input, textarea, [contenteditable="true"] {
   user-select: text;
 }
 
-/* Permit text selection on product names ONLY, but force the standard arrow cursor */
-.fav-card-name, .admin-table td.text-bold {
-  -webkit-user-select: text;
-  -moz-user-select: text;
-  -ms-user-select: text;
-  user-select: text;
-  cursor: default !important;
+/* Scope user-select: none strictly to interactive UI chrome */
+button,
+[role="button"],
+.nav-tab-btn,
+.floating-cart-bar,
+.sheet-grab-handle,
+.product-tag-chip,
+.cat-btn,
+.subcat-btn,
+.sidebar-nav-btn {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Custom Dropdown Arrow Styling for RTL Select Boxes */
@@ -227,8 +250,8 @@ body {
 /* Card panel styling - Apple Glass Material (§12) */
 .glass-panel {
   background: rgba(255, 253, 249, 0.92);
-  backdrop-filter: blur(20px) saturate(1.8);
-  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(14px) saturate(1.8);
+  -webkit-backdrop-filter: blur(14px) saturate(1.8);
   border: 1px solid transparent;
   border-radius: 18px;
   box-shadow:
@@ -307,8 +330,8 @@ body.modal-open .app-container {
 
 .stepper-morph-leave-active {
   transition:
-    transform 0.14s cubic-bezier(0.4, 0, 1, 1),
-    opacity 0.12s ease-in;
+    transform 0.14s var(--ease-out),
+    opacity 0.12s var(--ease-out);
   will-change: transform, opacity;
 }
 
@@ -606,13 +629,13 @@ button:active:not(:disabled),
 
 /* Reduced Motion Compliance for Accessibility */
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  html,
+  body,
+  .app-container,
+  .admin-main {
     scroll-behavior: auto !important;
   }
-  
+
   .pulse-animation, .scroll-hint-bounce {
     animation: none !important;
   }
@@ -815,7 +838,7 @@ button:active:not(:disabled),
   background: var(--surface-elevated);
   color: var(--color-slate-800);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-quick-add:hover {
@@ -842,7 +865,7 @@ button:active:not(:disabled),
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-sugg-qty-minus:hover {
@@ -888,7 +911,7 @@ body.modal-open .floating-cart-bar {
 }
 
 .modal-spring-fade-leave-active {
-  animation: modalBackdropFadeOut 0.22s ease-in both !important;
+  animation: modalBackdropFadeOut 0.22s var(--ease-out) both !important;
   will-change: opacity;
 }
 
@@ -954,7 +977,7 @@ body.modal-open .floating-cart-bar {
   }
 
   .modal-spring-fade-leave-active {
-    animation: modalBackdropFadeOut 0.28s ease-in both !important;
+    animation: modalBackdropFadeOut 0.28s var(--ease-out) both !important;
   }
 
   .modal-spring-fade-enter-active > div,
@@ -1030,7 +1053,7 @@ body.modal-open .floating-cart-bar {
 }
 
 .zoom-fade-leave-active {
-  animation: modalBackdropFadeOut 0.22s ease-in both !important;
+  animation: modalBackdropFadeOut 0.22s var(--ease-out) both !important;
   will-change: opacity;
 }
 
@@ -1040,7 +1063,7 @@ body.modal-open .floating-cart-bar {
 }
 
 .zoom-fade-leave-active .zoom-content {
-  animation: zoomContentExit 0.22s ease-in both !important;
+  animation: zoomContentExit 0.22s var(--ease-out) both !important;
   will-change: transform, opacity;
 }
 
@@ -1075,7 +1098,7 @@ body.modal-open .floating-cart-bar {
 
 .confirm-modal-fade-leave-active,
 .modal-sheet-leave-active {
-  animation: modalBackdropFadeOut 0.22s ease-in both !important;
+  animation: modalBackdropFadeOut 0.22s var(--ease-out) both !important;
   will-change: opacity;
 }
 
@@ -1099,7 +1122,7 @@ body.modal-open .floating-cart-bar {
 
   .confirm-modal-fade-leave-active,
   .modal-sheet-leave-active {
-    animation: modalBackdropFadeOut 0.28s ease-in both !important;
+    animation: modalBackdropFadeOut 0.28s var(--ease-out) both !important;
   }
 
   .confirm-modal-fade-enter-active .confirm-modal-card,
@@ -1127,20 +1150,6 @@ body.modal-open .floating-cart-bar {
   .zoom-fade-enter-active .zoom-content,
   .zoom-fade-leave-active .zoom-content {
     animation: none !important;
-  }
-}
-
-/* ==========================================================================
-   ACCESSIBILITY: PREFERS-REDUCED-MOTION
-   ========================================================================== */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }
 

@@ -158,8 +158,8 @@ const onTouchEnd = (e) => {
   border-radius: 9999px;
 
   background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(190%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
   border: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow:
     0 10px 30px -5px rgba(15, 23, 42, 0.16),

@@ -1692,7 +1692,6 @@
 
 <script>
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import JsBarcode from 'jsbarcode';
 import RtlDatePicker from './RtlDatePicker.vue';
 import { vSheetGesture } from '../utils/sheetGesture';
 import { useToastStore } from '../stores/toast';
@@ -2572,6 +2571,7 @@ export default {
       try {
         const el = document.querySelector('#barcode-emp-tx');
         if (el) {
+          const { default: JsBarcode } = await import('jsbarcode');
           const prefix = tx.type === 'payout' ? 'PAY' : 'EMP';
           const codeVal = `${prefix}-${tx.txNumber || String(tx._id).slice(-6)}`;
           JsBarcode(el, codeVal, {

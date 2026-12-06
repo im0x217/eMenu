@@ -152,8 +152,8 @@ const navToShop = () => {
   height: calc(56px + constant(safe-area-inset-bottom, 0px));
   height: calc(56px + env(safe-area-inset-bottom, 0px));
   background: rgba(255, 253, 249, 0.88);
-  backdrop-filter: blur(24px) saturate(1.9);
-  -webkit-backdrop-filter: blur(24px) saturate(1.9);
+  backdrop-filter: blur(14px) saturate(1.9);
+  -webkit-backdrop-filter: blur(14px) saturate(1.9);
   border-top: 1px solid rgba(255, 255, 255, 0.65);
   display: flex;
   justify-content: space-around;
@@ -300,7 +300,7 @@ const navToShop = () => {
 }
 
 .badge-pop-leave-active {
-  animation: navBadgePopOut 0.18s ease-in both;
+  animation: navBadgePopOut 0.18s var(--ease-out) both;
 }
 
 @keyframes navBadgePopIn {

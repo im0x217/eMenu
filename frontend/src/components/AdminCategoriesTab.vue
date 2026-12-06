@@ -912,7 +912,7 @@ select.form-control:focus {
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   font-family: inherit;
 }
 
@@ -962,7 +962,7 @@ select.form-control:focus {
   background: #f8fafc !important;
   font-size: 0.9rem !important;
   font-family: 'Cairo', sans-serif !important;
-  transition: all 0.2s ease !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
   box-sizing: border-box;
 }
 
@@ -1198,7 +1198,7 @@ select.form-control:focus {
   line-height: 1;
   flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   font-family: inherit;
 }
 
@@ -1337,7 +1337,7 @@ select.form-control:focus {
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   font-family: inherit;
 }
 

@@ -185,6 +185,22 @@ export const bindSheetGesture = (sheetEl, onDismiss) => {
 
     if (shouldDismiss) {
       triggerHaptic('light');
+      const prefersReduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (prefersReduced) {
+        if (overlay) {
+          gsap.to(overlay, {
+            opacity: 0,
+            duration: 0.12,
+            ease: 'power1.out'
+          });
+        }
+        sheetEl.classList.add('sheet-gesture-dismissing');
+        if (overlay) {
+          overlay.classList.add('sheet-gesture-dismissing');
+        }
+        onDismiss?.();
+        return;
+      }
       // Apple Design §5 velocity handoff: with a power1.out ease the tween's initial speed is
       // 2 × distance / duration, so solving for duration makes the sheet leave at the finger's speed
       // (no seam between drag and animation). Clamped so slow drags still finish briskly.
@@ -214,6 +230,12 @@ export const bindSheetGesture = (sheetEl, onDismiss) => {
         }
       });
     } else {
+      const prefersReduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (prefersReduced) {
+        if (overlay) overlay.style.opacity = '';
+        sheetEl.style.transform = '';
+        return;
+      }
       // Apple Design §4: Critically damped settle (damping 1.0) unless released with upward momentum
       const hasUpwardMomentum = velocity < -0.3;
       if (overlay) {
@@ -244,6 +266,12 @@ export const bindSheetGesture = (sheetEl, onDismiss) => {
     samples = [];
     if (!wasDragging) return;
     const overlay = getOverlay();
+    const prefersReduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    if (prefersReduced) {
+      if (overlay) overlay.style.opacity = '';
+      sheetEl.style.transform = '';
+      return;
+    }
     if (overlay) {
       gsap.to(overlay, {
         opacity: 1,

@@ -324,7 +324,7 @@ onUnmounted(() => {
   font-size: 0.9rem;
   color: #0f172a;
   background: #ffffff;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-sizing: border-box;
 }
 
@@ -385,7 +385,7 @@ onUnmounted(() => {
   font-size: 0.92rem;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), opacity 0.2s ease;
   box-shadow: 0 4px 14px rgba(217, 119, 6, 0.3);
 }
 
@@ -411,7 +411,7 @@ onUnmounted(() => {
   font-size: 0.88rem;
   font-weight: 750;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-modal-cancel:hover:not(:disabled) {

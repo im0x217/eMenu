@@ -188,7 +188,7 @@
         <div class="main-header no-print">
           <div class="main-title-wrap">
             <h1>{{ tabTitles[activeTab] }}</h1>
-            <Transition name="fade-badge" mode="out-in">
+            <Transition name="fade-badge">
               <span v-if="currentTabCountBadge" class="header-count-badge" :key="activeTab + (activeTab === 'production' ? productionSubTab : '')">
                 {{ currentTabCountBadge }}
               </span>
@@ -198,7 +198,7 @@
 
         <!-- Tab Content with Snappy Hardware-Accelerated CSS Fade -->
         <div class="tab-content-wrapper">
-          <Transition name="admin-tab-fade" mode="out-in">
+          <Transition name="admin-tab-fade">
             <div :key="activeTab" class="active-tab-container">
           
           <!-- ANALYTICS TAB -->
@@ -1931,9 +1931,9 @@
                     </div>
 
                     <!-- Autocomplete Dropdown (Live Initial Suggestions) -->
-                    <div v-if="showNewOrderProductSuggestions && newOrderProductSearch.trim() && filteredNewOrderProducts.length > 0" class="autocomplete-suggestions-dropdown animate-fade-in">
+                    <div v-if="showNewOrderProductSuggestions && newOrderProductSearch.trim() && cappedNewOrderProductSuggestions.length > 0" class="autocomplete-suggestions-dropdown animate-fade-in">
                       <div 
-                        v-for="(prod, pIdx) in filteredNewOrderProducts" 
+                        v-for="(prod, pIdx) in cappedNewOrderProductSuggestions" 
                         :key="prod._id" 
                         class="suggestion-item"
                         :class="{ 
@@ -5386,7 +5386,6 @@
   <AdminShortcutsModal :open="shortcutsModalOpen" @close="shortcutsModalOpen = false" />
 
   <!-- COMMAND PALETTE MODAL -->
-  <Transition name="modal-spring-fade">
   <div v-if="commandPaletteOpen" class="command-palette-backdrop" @click.self="commandPaletteOpen = false">
     <div class="command-palette-box glass-panel" role="dialog" aria-modal="true" aria-label="لوحة الأوامر السريعة">
       <div class="palette-input-wrapper">
@@ -5431,16 +5430,14 @@
       </div>
     </div>
   </div>
-  </Transition>
 
 </template>
 
 <script>
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue';
+import { ref, shallowRef, triggerRef, reactive, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter, isNavigationFailure, NavigationFailureType } from 'vue-router';
 import { useToastStore } from '../stores/toast';
 import CategoryIcon from '../components/CategoryIcon.vue';
-import JsBarcode from 'jsbarcode';
 import { formatLibyanWhatsappNumber, getLibyanWhatsAppUrl, formatLibyanPhone, formatPhoneInput, cleanPhoneDigits } from '../utils/phone';
 import { vSheetGesture } from '../utils/sheetGesture';
 import { useSlidingIndicator } from '../utils/slidingIndicator';
@@ -5843,11 +5840,11 @@ export default {
     });
 
     // Product & Categories datasets
-    const products = ref([]);
+    const products = shallowRef([]);
     const categories = ref([]);
     const tags = ref([]);
-    const orders = ref([]);
-    const customers = ref([]);
+    const orders = shallowRef([]);
+    const customers = shallowRef([]);
 
     const filters = reactive({ search: '', category: '', subCategory: '' });
     const orderFilters = reactive({ search: '', status: '', printStatus: '', selectedDate: '' });
@@ -6495,6 +6492,7 @@ export default {
         });
         if (res.ok) {
           product.available = targetState;
+          triggerRef(products);
           toast.show('تم تحديث حالة توفر المنتج', 'success');
           fetchAnalytics();
         } else {
@@ -6987,6 +6985,7 @@ export default {
                 if (idx !== -1) p.tags[idx] = body.name;
               }
             });
+            triggerRef(products);
           }
           tagModalOpen.value = false;
           await fetchTags();
@@ -7019,6 +7018,7 @@ export default {
                 p.tags = p.tags.filter(t => t !== tagName);
               }
             });
+            triggerRef(products);
           }
           toast.show('تم حذف العلامة المميزة بنجاح', 'success');
         } else {
@@ -7097,6 +7097,7 @@ export default {
               p.tags = p.tags.filter(t => t !== assigningTag.value.name);
             }
           });
+          triggerRef(products);
           tagAssignModalOpen.value = false;
         } else {
           toast.show('فشل تحديث منتجات الوسم', 'danger');
@@ -7108,8 +7109,18 @@ export default {
       }
     };
 
+    const tagDetailsMap = computed(() => {
+      const map = new Map();
+      for (const t of (tags.value || [])) {
+        if (t && t.name && !map.has(t.name)) {
+          map.set(t.name, t);
+        }
+      }
+      return map;
+    });
+
     const getTagDetails = (tagName) => {
-      const found = (tags.value || []).find(t => t.name === tagName);
+      const found = tagDetailsMap.value.get(tagName);
       return found || { 
         name: tagName, 
         color: 'gold', 
@@ -7227,6 +7238,15 @@ export default {
       } else if (resolvedAccess !== 'all' && ['users', 'settings'].includes(activeTab.value)) {
         activeTab.value = 'orders';
       }
+    };
+
+    const inflightRequests = new Map();
+    const startRequest = (key) => {
+      const prev = inflightRequests.get(key);
+      if (prev) prev.abort();
+      const controller = new AbortController();
+      inflightRequests.set(key, controller);
+      return controller.signal;
     };
 
     const adminFetch = async (url, options = {}) => {
@@ -7435,6 +7455,10 @@ export default {
       userModalOpen.value = true;
     };
 
+    watch(userModalOpen, (isOpen) => {
+      if (!isOpen) pendingEditUser.value = null;
+    });
+
     const resetModalOpen = ref(false);
     const onOrdersReset = async () => {
       await Promise.all([
@@ -7465,9 +7489,10 @@ export default {
     // Fetch PocketBase inventory items
     const fetchInventoryItems = async () => {
       if (activeShop.value !== 'shop2') return;
+      const signal = startRequest('inventoryItems');
       inventoryLoading.value = true;
       try {
-        const res = await adminFetch('/api/admin/inventory/items');
+        const res = await adminFetch('/api/admin/inventory/items', { signal });
         if (res.ok) {
           const data = await res.json();
           inventoryItems.value = data.items || [];
@@ -7476,9 +7501,12 @@ export default {
           toast.show(err.error || 'تعذر جلب أصناف المخزون', 'warning');
         }
       } catch (e) {
+        if (e?.name === 'AbortError') return;
         console.error('Fetch inventory items error:', e);
       } finally {
-        inventoryLoading.value = false;
+        if (!signal.aborted) {
+          inventoryLoading.value = false;
+        }
       }
     };
 
@@ -7537,12 +7565,29 @@ export default {
       return { status: res.status, label: res.status, icon: '•', class: 'stock-badge-other' };
     };
 
+    const productStockMap = computed(() => {
+      const map = new Map();
+      if (activeShop.value !== 'shop2') return map;
+      const invById = new Map();
+      for (const inv of (inventoryItems.value || [])) {
+        if (inv && inv.id !== undefined && inv.id !== null) {
+          invById.set(inv.id, inv.available_qty);
+        }
+      }
+      for (const prod of (products.value || [])) {
+        if (prod && prod._id && prod.inventoryLink?.recordId) {
+          const qty = invById.get(prod.inventoryLink.recordId);
+          if (qty !== undefined) {
+            map.set(String(prod._id), qty);
+          }
+        }
+      }
+      return map;
+    });
+
     const getProductAvailableStock = (productId) => {
       if (activeShop.value !== 'shop2' || !productId) return null;
-      const prod = products.value.find(p => String(p._id) === String(productId));
-      if (!prod || !prod.inventoryLink?.recordId) return null;
-      const inv = inventoryItems.value.find(i => i.id === prod.inventoryLink.recordId);
-      return inv ? inv.available_qty : null;
+      return productStockMap.value.get(String(productId)) ?? null;
     };
 
     // Load Data
@@ -7581,6 +7626,7 @@ export default {
         analyticsLoading.value = false;
         return;
       }
+      const signal = startRequest('analytics');
       analyticsLoading.value = true;
 
       try {
@@ -7594,7 +7640,7 @@ export default {
         } else {
           url += `&period=${analyticsPeriod.value}`;
         }
-        const res = await adminFetch(url);
+        const res = await adminFetch(url, { signal });
         if (res.ok) {
           const data = await res.json();
           // Verify data load integrity before populating reactive state
@@ -7616,7 +7662,7 @@ export default {
             } else {
               try {
                 const telDays = analyticsPeriod.value === '7d' ? 7 : (analyticsPeriod.value === 'today' || analyticsPeriod.value === '1d') ? 1 : 30;
-                const telRes = await adminFetch(`/api/admin/telemetry/insights?shop=${activeShop.value}&days=${telDays}`);
+                const telRes = await adminFetch(`/api/admin/telemetry/insights?shop=${activeShop.value}&days=${telDays}`, { signal });
                 if (telRes.ok) {
                   const telData = await telRes.json();
                   if (telData.success) {
@@ -7624,6 +7670,7 @@ export default {
                   }
                 }
               } catch (telErr) {
+                if (telErr?.name === 'AbortError') return;
                 console.debug('Telemetry insights fetch muted:', telErr);
               }
             }
@@ -7634,10 +7681,13 @@ export default {
           toast.show(errData.error || 'فشل تحميل بيانات التحليلات', 'danger');
         }
       } catch (err) {
+        if (err?.name === 'AbortError') return;
         console.error('Analytics fetch error:', err);
         toast.show('حدث خطأ أثناء تحميل بيانات التحليلات', 'danger');
       } finally {
-        analyticsLoading.value = false;
+        if (!signal.aborted) {
+          analyticsLoading.value = false;
+        }
       }
     };
 
@@ -8186,11 +8236,12 @@ export default {
       return digits + checkDigit;
     };
 
-    const renderBarcode = (selector, val, options = {}) => {
+    const renderBarcode = async (selector, val, options = {}) => {
       try {
         const el = document.querySelector(selector);
         if (!el) return;
 
+        const { default: JsBarcode } = await import('jsbarcode');
         const eanCode = toEan13(val);
 
         JsBarcode(selector, eanCode, {
@@ -8272,7 +8323,7 @@ export default {
 
       const payIdStr = payment._id ? payment._id.toString() : '';
       const payShortNum = payIdStr.slice(-8);
-      renderBarcode('#barcode-payment', payIdStr || 'PAYMENT', {
+      await renderBarcode('#barcode-payment', payIdStr || 'PAYMENT', {
         text: `إيصال: #PAY-${payShortNum}`
       });
 
@@ -8637,6 +8688,7 @@ export default {
             body: JSON.stringify({ shop: activeShop.value })
           });
           order.printed = true;
+          triggerRef(orders);
         } catch (err) {
           console.warn('Failed to mark order as printed', err);
         }
@@ -8667,11 +8719,13 @@ export default {
 
       const orderIdStr = order._id ? order._id.toString() : '';
       const orderShortNum = order.orderNumber ? order.orderNumber.toString() : orderIdStr.slice(-6);
-      paginatedOrderPages.value.forEach((_, idx) => {
-        renderBarcode(`#barcode-order-${idx}`, orderIdStr || 'ORDER', {
-          text: `طلب: #${orderShortNum}`
-        });
-      });
+      await Promise.all(
+        paginatedOrderPages.value.map((_, idx) =>
+          renderBarcode(`#barcode-order-${idx}`, orderIdStr || 'ORDER', {
+            text: `طلب: #${orderShortNum}`
+          })
+        )
+      );
 
       const cleanup = () => {
         printingOrder.value = null;
@@ -9085,13 +9139,19 @@ export default {
     });
 
         const fetchProducts = async () => {
-      const url = activeShop.value === 'shop2' ? '/api/shop2/products' : '/api/products';
-      const res = await adminFetch(url);
-      if (res.ok) {
-        const list = await res.json();
-        products.value = (Array.isArray(list) ? list : []).sort((a, b) => 
-          (a.name || '').localeCompare(b.name || '', 'ar', { sensitivity: 'base' })
-        );
+      const signal = startRequest('products');
+      try {
+        const url = activeShop.value === 'shop2' ? '/api/shop2/products' : '/api/products';
+        const res = await adminFetch(url, { signal });
+        if (res.ok) {
+          const list = await res.json();
+          products.value = (Array.isArray(list) ? list : []).sort((a, b) => 
+            (a.name || '').localeCompare(b.name || '', 'ar', { sensitivity: 'base' })
+          );
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        console.error('Fetch products error:', err);
       }
     };
 
@@ -9118,17 +9178,21 @@ export default {
     };
 
     const fetchOrders = async () => {
+      const signal = startRequest('orders');
       ordersLoading.value = true;
       try {
         const url = `/api/admin/orders?shop=${activeShop.value}`;
-        const res = await adminFetch(url);
+        const res = await adminFetch(url, { signal });
         if (res.ok) {
           orders.value = await res.json();
         }
       } catch (err) {
+        if (err?.name === 'AbortError') return;
         console.error(err);
       } finally {
-        ordersLoading.value = false;
+        if (!signal.aborted) {
+          ordersLoading.value = false;
+        }
       }
     };
 
@@ -9269,6 +9333,7 @@ export default {
     });
 
     const fetchCustomers = async () => {
+      const signal = startRequest('customers');
       try {
         let url = `/api/admin/customers?shop=${activeShop.value}`;
         if (customerFilters.dateFrom && customerFilters.dateTo) {
@@ -9278,7 +9343,7 @@ export default {
         } else if (customerFilters.dateTo) {
           url += `&endDate=${customerFilters.dateTo}`;
         }
-        const res = await adminFetch(url);
+        const res = await adminFetch(url, { signal });
         if (res.ok) {
           const list = await res.json();
           customers.value = (Array.isArray(list) ? list : []).sort((a, b) => 
@@ -9286,6 +9351,7 @@ export default {
           );
         }
       } catch (err) {
+        if (err?.name === 'AbortError') return;
         console.error('Fetch customers error:', err);
       }
     };
@@ -9345,6 +9411,7 @@ export default {
       if (status === 'cancelled') {
         order.updatedAt = new Date().toISOString();
       }
+      triggerRef(orders);
 
       try {
         const url = `/api/admin/orders/${orderId}/status?shop=${activeShop.value}`;
@@ -9363,12 +9430,14 @@ export default {
           // Revert optimistic update on server error
           order.status = previousStatus;
           order.updatedAt = previousUpdatedAt;
+          triggerRef(orders);
           toast.show('فشل تحديث حالة الطلب، تمت استعادة الحالة السابقة', 'danger');
         }
       } catch (err) {
         // Revert optimistic update on network drop / exception
         order.status = previousStatus;
         order.updatedAt = previousUpdatedAt;
+        triggerRef(orders);
         toast.show('تعذر الاتصال بالخادم، تمت استعادة الحالة السابقة', 'danger');
       }
     };
@@ -9767,9 +9836,22 @@ const closeSuggestionsWithDelay = () => {
       recalcNewOrderTotal();
     };
 
+    const debouncedNewOrderCustomerSearch = ref(newOrderCustomerSearch.value);
+    let newOrderCustomerSearchTimer = null;
+    watch(newOrderCustomerSearch, (val) => {
+      clearTimeout(newOrderCustomerSearchTimer);
+      if (!val) {
+        debouncedNewOrderCustomerSearch.value = '';
+      } else {
+        newOrderCustomerSearchTimer = setTimeout(() => {
+          debouncedNewOrderCustomerSearch.value = val;
+        }, 150);
+      }
+    });
+
     const filteredNewOrderCustomers = computed(() => {
-      const q = normalizePosArabic(newOrderCustomerSearch.value);
-      const qDigits = cleanPhoneDigits(newOrderCustomerSearch.value);
+      const q = normalizePosArabic(debouncedNewOrderCustomerSearch.value);
+      const qDigits = cleanPhoneDigits(debouncedNewOrderCustomerSearch.value);
       const list = customers.value || [];
       if (!q) {
         if (list.length > 0) {
@@ -9834,6 +9916,10 @@ const closeSuggestionsWithDelay = () => {
         });
       }
       return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar', { sensitivity: 'base' }));
+    });
+
+    const cappedNewOrderProductSuggestions = computed(() => {
+      return filteredNewOrderProducts.value.slice(0, 12);
     });
 
     // Progressive Chunked Scroll-Loading for Smooth Rendering
@@ -9951,7 +10037,7 @@ const closeSuggestionsWithDelay = () => {
     };
 
     const navigateProductSuggestions = (delta) => {
-      const max = filteredNewOrderProducts.value.length;
+      const max = cappedNewOrderProductSuggestions.value.length;
       if (max === 0) return;
       showNewOrderProductSuggestions.value = true;
       let next = highlightedProductIndex.value + delta;
@@ -9962,11 +10048,11 @@ const closeSuggestionsWithDelay = () => {
     };
 
     const addHighlightedProductToNewOrder = () => {
-      if (filteredNewOrderProducts.value && filteredNewOrderProducts.value.length > 0) {
-        const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < filteredNewOrderProducts.value.length)
+      if (cappedNewOrderProductSuggestions.value && cappedNewOrderProductSuggestions.value.length > 0) {
+        const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < cappedNewOrderProductSuggestions.value.length)
           ? highlightedProductIndex.value
           : 0;
-        addProductToNewOrder(filteredNewOrderProducts.value[idx], true);
+        addProductToNewOrder(cappedNewOrderProductSuggestions.value[idx], true);
         highlightedProductIndex.value = 0;
       }
       focusProductSearch();
@@ -10016,11 +10102,11 @@ const closeSuggestionsWithDelay = () => {
       }
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (filteredNewOrderProducts.value.length > 0) {
-          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < filteredNewOrderProducts.value.length)
+        if (cappedNewOrderProductSuggestions.value.length > 0) {
+          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < cappedNewOrderProductSuggestions.value.length)
             ? highlightedProductIndex.value
             : 0;
-          const prod = filteredNewOrderProducts.value[idx];
+          const prod = cappedNewOrderProductSuggestions.value[idx];
           if (prod) {
             addProductToNewOrder(prod, true);
           }
@@ -10028,12 +10114,12 @@ const closeSuggestionsWithDelay = () => {
         return;
       }
       if (e.key === ' ' || e.code === 'Space') {
-        if (showNewOrderProductSuggestions.value && filteredNewOrderProducts.value.length > 0 && newOrderProductSearch.value.trim() !== '') {
+        if (showNewOrderProductSuggestions.value && cappedNewOrderProductSuggestions.value.length > 0 && newOrderProductSearch.value.trim() !== '') {
           e.preventDefault();
-          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < filteredNewOrderProducts.value.length) 
+          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < cappedNewOrderProductSuggestions.value.length) 
             ? highlightedProductIndex.value 
             : 0;
-          const prod = filteredNewOrderProducts.value[idx];
+          const prod = cappedNewOrderProductSuggestions.value[idx];
           if (prod) {
             addProductToNewOrder(prod, false);
           }
@@ -10041,11 +10127,11 @@ const closeSuggestionsWithDelay = () => {
         }
       }
       if (e.key === '+' || e.key === 'ArrowRight') {
-        if (showNewOrderProductSuggestions.value && filteredNewOrderProducts.value.length > 0) {
-          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < filteredNewOrderProducts.value.length) 
+        if (showNewOrderProductSuggestions.value && cappedNewOrderProductSuggestions.value.length > 0) {
+          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < cappedNewOrderProductSuggestions.value.length) 
             ? highlightedProductIndex.value 
             : 0;
-          const prod = filteredNewOrderProducts.value[idx];
+          const prod = cappedNewOrderProductSuggestions.value[idx];
           if (prod && getItemQtyInCart(prod._id) > 0) {
             e.preventDefault();
             addProductToNewOrder(prod, false);
@@ -10054,11 +10140,11 @@ const closeSuggestionsWithDelay = () => {
         }
       }
       if (e.key === '-' || e.key === 'ArrowLeft') {
-        if (showNewOrderProductSuggestions.value && filteredNewOrderProducts.value.length > 0) {
-          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < filteredNewOrderProducts.value.length) 
+        if (showNewOrderProductSuggestions.value && cappedNewOrderProductSuggestions.value.length > 0) {
+          const idx = (highlightedProductIndex.value >= 0 && highlightedProductIndex.value < cappedNewOrderProductSuggestions.value.length) 
             ? highlightedProductIndex.value 
             : 0;
-          const prod = filteredNewOrderProducts.value[idx];
+          const prod = cappedNewOrderProductSuggestions.value[idx];
           if (prod && getItemQtyInCart(prod._id) > 0) {
             e.preventDefault();
             decrementProductInCart(prod);
@@ -10333,6 +10419,7 @@ const closeSuggestionsWithDelay = () => {
               selectedCustomer.value.phone = data.phone || canonicalPhone;
               selectedCustomer.value.password = cleanPass;
               selectedCustomer.value.hasPassword = !!cleanPass;
+              triggerRef(customers);
             }
             customerModalOpen.value = false;
             await Promise.all([fetchCustomers(), fetchOrders(), fetchAnalytics()]);
@@ -10389,6 +10476,7 @@ const closeSuggestionsWithDelay = () => {
         
         if (res.ok) {
           viewingCustomer.value.favorites = updatedFavs;
+          triggerRef(customers);
           viewingCustomerFavs.value = viewingCustomerFavs.value.filter(p => p._id !== productId);
           toast.show('تمت إزالة المنتج من المفضلة للعميل', 'success');
           await fetchCustomers();
@@ -11189,6 +11277,14 @@ const closeSuggestionsWithDelay = () => {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('keydown', handleGlobalKeydown);
       document.removeEventListener('click', closeAllDatePickers);
+      clearTimeout(productSearchTimer);
+      clearTimeout(orderSearchTimer);
+      clearTimeout(customerSearchTimer);
+      clearTimeout(newOrderProductSearchTimer);
+      clearTimeout(newOrderCustomerSearchTimer);
+      clearTimeout(scanTimeout);
+      inflightRequests.forEach(controller => controller.abort());
+      inflightRequests.clear();
       if (isAdminScrollLocked) {
         unlockBodyScroll(false);
         isAdminScrollLocked = false;
@@ -11613,6 +11709,7 @@ const closeSuggestionsWithDelay = () => {
       clearNewOrderCart,
       filteredNewOrderCustomers,
       filteredNewOrderProducts,
+      cappedNewOrderProductSuggestions,
       displayedNewOrderProducts,
       posProductDisplayLimit,
       onPosProductsScroll,
@@ -11860,7 +11957,7 @@ const closeSuggestionsWithDelay = () => {
   color: #475569;
   border-radius: 10px;
   padding: 8px 4px;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .tag-icon-pool-grid .svg-pool-item:hover {
@@ -12145,7 +12242,7 @@ const closeSuggestionsWithDelay = () => {
   border: 1.5px solid #e2e8f0;
   border-radius: 12px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   user-select: none;
 }
 
@@ -12171,7 +12268,7 @@ const closeSuggestionsWithDelay = () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .tag-assign-item.is-selected .tag-assign-checkbox {
@@ -12780,7 +12877,7 @@ const closeSuggestionsWithDelay = () => {
   box-shadow: 0 1px 3px rgba(245, 158, 11, 0.08);
   line-height: 1.3;
   user-select: none;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
 }
 
 .header-count-badge::before {
@@ -20921,7 +21018,7 @@ select.form-control {
   color: #475569;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   font-family: inherit;
   flex-shrink: 0;
 }
@@ -20999,7 +21096,7 @@ select.form-control {
   align-items: center;
   gap: 12px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   position: relative;
   background: #ffffff;
   user-select: none;
@@ -21030,7 +21127,7 @@ select.form-control {
   color: #ffffff;
   margin-inline-start: auto;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .assign-product-card.is-selected .card-selection-check {
@@ -21340,13 +21437,12 @@ select.form-control {
   padding: 10px 14px;
   border-radius: 10px;
   cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .palette-item.highlighted,
 .palette-item:hover {
   background: rgba(245, 158, 11, 0.12);
-  transform: translateX(-2px);
 }
 
 .palette-item-main {
@@ -22815,7 +22911,7 @@ select.form-control {
   background: #f8fafc !important;
   font-size: 0.9rem !important;
   font-family: 'Cairo', sans-serif !important;
-  transition: all 0.2s ease !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
   box-sizing: border-box;
 }
 
@@ -23185,20 +23281,15 @@ tbody tr.keyboard-selected-row td {
 }
 
 .admin-tab-fade-enter-active {
-  transition:
-  opacity 0.21s cubic-bezier(0.32, 0.72, 0, 1),
-  transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: opacity, transform;
+  transition: opacity 0.12s var(--ease-out);
 }
 
 .admin-tab-fade-leave-active {
-  transition: opacity 0.095s cubic-bezier(0.4, 0, 1, 1);
-  will-change: opacity;
+  display: none;
 }
 
 .admin-tab-fade-enter-from {
   opacity: 0;
-  transform: translate3d(0, 6px, 0);
 }
 
 .admin-tab-fade-leave-to {

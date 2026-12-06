@@ -13,8 +13,7 @@ const vSheetGestureDirective = vSheetGesture;
 </script>
 
 <template>
-  <Transition name="modal-spring-fade">
-    <div v-if="open" class="modal-overlay" @click.self="emit('close')">
+  <div v-if="open" class="modal-overlay" @click.self="emit('close')">
       <div
         class="modal-content shortcuts-modal-box"
         role="dialog"
@@ -180,7 +179,6 @@ const vSheetGestureDirective = vSheetGesture;
         </div>
       </div>
     </div>
-  </Transition>
 </template>
 
 <style scoped>
