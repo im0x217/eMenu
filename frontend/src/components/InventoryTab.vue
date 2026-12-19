@@ -56,6 +56,23 @@
             <span class="d-none d-md-inline">{{ isSyncing ? 'جارٍ المزامنة…' : 'مزامنة الأصناف' }}</span>
           </button>
 
+          <!-- Import Legacy Data Button -->
+          <button
+            type="button"
+            class="inv-btn inv-btn-outline"
+            :disabled="loading || isImporting"
+            @click="openImportModal"
+            title="استيراد بيانات المخزون من PikaPods أو ملف JSON/CSV"
+            aria-label="استيراد بيانات المخزون"
+          >
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span class="d-none d-md-inline">استيراد</span>
+          </button>
+
           <!-- Print A4 Button -->
           <button
             type="button"
@@ -822,6 +839,97 @@
       </div>
     </Teleport>
 
+    <!-- Import Legacy PocketBase Data Modal (Teleported to body) -->
+    <Teleport to="body">
+      <div v-if="isImportModalOpen" class="inv-modal-overlay" @click.self="closeImportModal">
+        <div
+          ref="importDialogRef"
+          class="inv-modal-dialog inv-import-dialog animate-scale-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inv-import-modal-title"
+          dir="rtl"
+        >
+          <div class="inv-modal-header">
+            <div class="inv-modal-icon-wrap icon-info" aria-hidden="true">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
+            <div>
+              <h3 id="inv-import-modal-title" class="inv-modal-title">استيراد بيانات المخزون</h3>
+              <p class="inv-modal-desc">استيراد الأرصدة السابقة من PikaPods (ملف JSON أو CSV) إلى قاعدة بيانات المتجر.</p>
+            </div>
+          </div>
+
+          <div class="inv-modal-body">
+            <div class="inv-import-guide">
+              <strong>طرق استخراج البيانات من PikaPods:</strong>
+              <ul>
+                <li>من لوحة PocketBase: قائمة <code>inventory</code> ثم تصدير CSV أو JSON.</li>
+                <li>عبر الرابط: <code>/api/collections/inventory/records?perPage=500</code>.</li>
+                <li>أو عبر SFTP: تنزيل ملف <code>pb_data/data.db</code> واستيراده بأمر السكربت المحلي.</li>
+              </ul>
+            </div>
+
+            <div class="inv-form-group">
+              <label for="inv-import-file" class="inv-form-label">ملف JSON أو CSV:</label>
+              <input
+                id="inv-import-file"
+                type="file"
+                accept=".json,.csv,application/json,text/csv"
+                class="inv-form-input inv-file-input"
+                @change="handleImportFileChange"
+              />
+            </div>
+
+            <div class="inv-form-group">
+              <label for="inv-import-text" class="inv-form-label">أو لصق محتوى JSON / CSV مباشرة:</label>
+              <textarea
+                id="inv-import-text"
+                v-model="importRawText"
+                rows="6"
+                class="inv-form-input inv-import-textarea"
+                placeholder='{"items": [{"id": "…", "name": "…", "quantity": 0}]}'
+                dir="ltr"
+              ></textarea>
+            </div>
+
+            <p v-if="importError" class="inv-import-error" role="alert">{{ importError }}</p>
+          </div>
+
+          <div class="inv-modal-footer inv-import-footer">
+            <button
+              type="button"
+              class="inv-btn inv-btn-primary flex-1"
+              :disabled="isImporting || !importRawText.trim()"
+              @click="submitInventoryImport('payload')"
+            >
+              {{ isImporting ? 'جارٍ الاستيراد…' : 'بدء الاستيراد' }}
+            </button>
+            <button
+              type="button"
+              class="inv-btn inv-btn-outline"
+              :disabled="isImporting"
+              @click="submitInventoryImport('pocketbase')"
+            >
+              سحب من PikaPods
+            </button>
+            <button
+              type="button"
+              class="inv-btn inv-btn-outline"
+              :disabled="isImporting"
+              @click="closeImportModal"
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- Formal A4 Portrait Print View (Teleported to body & gated to active inventory print) -->
     <Teleport to="body">
       <div v-if="isPrintingInventory" class="print-only inv-print-sheet" dir="rtl">
@@ -929,9 +1037,9 @@ import {
   restoreElementFocus,
   getFocusableElements
 } from '../utils/modalA11y';
-import PocketBase from 'pocketbase';
+import { normalizeFetchError, parseApiError } from '../utils/apiClient';
 
-const POCKETBASE_LIVE_URL = 'https://crystal-crocodile.pikapod.net';
+const POLL_INTERVAL_MS = 30000;
 
 // Resilient Arabic normalizer (removes alef variants, taa marbuta, diacritics, tatweel)
 function normalizeArabicText(text) {
@@ -960,7 +1068,6 @@ export default {
   },
   setup(props) {
     const toast = useToastStore();
-    const pb = new PocketBase(POCKETBASE_LIVE_URL);
 
     // State
     const items = ref([]);
@@ -979,6 +1086,14 @@ export default {
     const adjustExactQty = ref(0);
     const adjustMinStock = ref(0);
 
+    // Import Modal State
+    const isImportModalOpen = ref(false);
+    const importRawText = ref('');
+    const importError = ref('');
+    const isImporting = ref(false);
+    const importDialogRef = ref(null);
+    let pollTimerId = null;
+
     // Print Dialog & View
     const isPrintDialogOpen = ref(false);
     const isPrintingInventory = ref(false);
@@ -989,7 +1104,7 @@ export default {
     let invModalTriggerEl = null;
     let isInvScrollLocked = false;
 
-    const anyInvModalOpen = computed(() => Boolean(isAdjustModalOpen.value || isPrintDialogOpen.value));
+    const anyInvModalOpen = computed(() => Boolean(isAdjustModalOpen.value || isPrintDialogOpen.value || isImportModalOpen.value));
 
     watch(anyInvModalOpen, (isOpen, wasOpen) => {
       if (isOpen && !wasOpen) {
@@ -999,7 +1114,9 @@ export default {
         lockBodyScroll(false);
         isInvScrollLocked = true;
         nextTick(() => {
-          const dialogEl = isAdjustModalOpen.value ? adjustDialogRef.value : printDialogRef.value;
+          const dialogEl = isAdjustModalOpen.value
+            ? adjustDialogRef.value
+            : (isImportModalOpen.value ? importDialogRef.value : printDialogRef.value);
           const focusables = getFocusableElements(dialogEl);
           if (focusables.length > 0) {
             focusables[0].focus();
@@ -1022,13 +1139,17 @@ export default {
         e.preventDefault();
         if (isAdjustModalOpen.value) {
           isAdjustModalOpen.value = false;
+        } else if (isImportModalOpen.value) {
+          isImportModalOpen.value = false;
         } else if (isPrintDialogOpen.value) {
           isPrintDialogOpen.value = false;
         }
         return;
       }
       if (e.key === 'Tab') {
-        const activeDialog = isAdjustModalOpen.value ? adjustDialogRef.value : printDialogRef.value;
+        const activeDialog = isAdjustModalOpen.value
+          ? adjustDialogRef.value
+          : (isImportModalOpen.value ? importDialogRef.value : printDialogRef.value);
         if (activeDialog) {
           trapTabKey(e, activeDialog);
         }
@@ -1050,74 +1171,43 @@ export default {
       return fetch(url, options);
     };
 
-    // Fetch Inventory Data
+    // Fetch Inventory Data from MongoDB backend
     const fetchInventory = async (isManual = false) => {
       loadError.value = false;
       if (isManual) isRefreshing.value = true;
       try {
         const shopParam = encodeURIComponent(props.activeShop || 'shop2');
         const res = await adminFetch(`/api/admin/inventory/items?shop=${shopParam}`);
-        if (res.ok) {
-          const data = await res.json();
-          items.value = (data.items || []).map((r) => {
-            const qty = typeof r.quantity === 'number' ? r.quantity : 0;
-            const resQty = typeof r.reserved_qty === 'number' ? r.reserved_qty : 0;
-            const availQty = typeof r.available_qty === 'number' ? r.available_qty : Math.max(0, qty - resQty);
-            return {
-              id: r.id,
-              recordId: r.id,
-              legacy_id: r.legacy_id || '',
-              name: r.name || '',
-              category: r.category || '',
-              quantity: qty,
-              min_stock: typeof r.min_stock === 'number' ? r.min_stock : 5,
-              reserved_qty: resQty,
-              waiting_orders_count: typeof r.waiting_orders_count === 'number' ? r.waiting_orders_count : (resQty > 0 ? 1 : 0),
-              available_qty: availQty,
-              linkedProduct: r.linkedProduct || null,
-              updated: r.updated || ''
-            };
-          });
-        } else {
-          // Direct PocketBase fallback
-          const pbRecords = await pb.collection('inventory').getFullList({ sort: 'name' });
-          items.value = pbRecords.map((r) => ({
+        if (!res.ok) {
+          const msg = await parseApiError(res, 'تعذر تحميل بيانات المخزون من قاعدة البيانات');
+          loadError.value = true;
+          toast.show(msg, 'warning');
+          return;
+        }
+        const data = await res.json();
+        items.value = (data.items || []).map((r) => {
+          const qty = typeof r.quantity === 'number' ? r.quantity : 0;
+          const resQty = typeof r.reserved_qty === 'number' ? r.reserved_qty : 0;
+          const availQty = typeof r.available_qty === 'number' ? r.available_qty : Math.max(0, qty - resQty);
+          return {
             id: r.id,
             recordId: r.id,
             legacy_id: r.legacy_id || '',
             name: r.name || '',
             category: r.category || '',
-            quantity: typeof r.quantity === 'number' ? r.quantity : 0,
+            quantity: qty,
             min_stock: typeof r.min_stock === 'number' ? r.min_stock : 5,
-            reserved_qty: 0,
-            waiting_orders_count: 0,
-            available_qty: typeof r.quantity === 'number' ? r.quantity : 0,
-            linkedProduct: null,
+            reserved_qty: resQty,
+            waiting_orders_count: typeof r.waiting_orders_count === 'number' ? r.waiting_orders_count : (resQty > 0 ? 1 : 0),
+            available_qty: availQty,
+            linkedProduct: r.linkedProduct || null,
             updated: r.updated || ''
-          }));
-        }
+          };
+        });
       } catch (err) {
         console.error('Fetch inventory error:', err);
-        try {
-          const pbRecords = await pb.collection('inventory').getFullList({ sort: 'name' });
-          items.value = pbRecords.map((r) => ({
-            id: r.id,
-            recordId: r.id,
-            legacy_id: r.legacy_id || '',
-            name: r.name || '',
-            category: r.category || '',
-            quantity: typeof r.quantity === 'number' ? r.quantity : 0,
-            min_stock: typeof r.min_stock === 'number' ? r.min_stock : 5,
-            reserved_qty: 0,
-            waiting_orders_count: 0,
-            available_qty: typeof r.quantity === 'number' ? r.quantity : 0,
-            linkedProduct: null,
-            updated: r.updated || ''
-          }));
-        } catch (pbErr) {
-          loadError.value = true;
-          toast.show('تعذر تحميل بيانات المخزون من المستودع', 'warning');
-        }
+        loadError.value = true;
+        toast.show(normalizeFetchError(err, 'تعذر تحميل بيانات المخزون من قاعدة البيانات'), 'warning');
       } finally {
         loading.value = false;
         if (isManual) {
@@ -1128,7 +1218,75 @@ export default {
       }
     };
 
-    // Sync all shop products to PocketBase with quantity 0 for new items
+    // Import Modal Handlers
+    const openImportModal = () => {
+      importError.value = '';
+      isImportModalOpen.value = true;
+    };
+
+    const closeImportModal = () => {
+      if (isImporting.value) return;
+      isImportModalOpen.value = false;
+      importError.value = '';
+    };
+
+    const handleImportFileChange = (event) => {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      importError.value = '';
+      const reader = new FileReader();
+      reader.onload = () => {
+        importRawText.value = typeof reader.result === 'string' ? reader.result : '';
+      };
+      reader.onerror = () => {
+        importError.value = 'تعذر قراءة الملف المحدد، يرجى المحاولة مرة أخرى';
+      };
+      reader.readAsText(file, 'UTF-8');
+    };
+
+    const submitInventoryImport = async (mode = 'payload') => {
+      importError.value = '';
+      if (mode === 'payload' && !importRawText.value.trim()) {
+        importError.value = 'يرجى اختيار ملف أو لصق بيانات JSON / CSV أولاً';
+        return;
+      }
+
+      isImporting.value = true;
+      try {
+        const body = mode === 'pocketbase'
+          ? { source: 'pocketbase' }
+          : { rawData: importRawText.value };
+
+        const res = await adminFetch('/api/admin/inventory/import', {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+
+        if (!res.ok) {
+          const msg = await parseApiError(res, 'تعذر استيراد بيانات المخزون');
+          importError.value = msg;
+          toast.show(msg, 'danger');
+          return;
+        }
+
+        const data = await res.json();
+        toast.show(
+          `تم الاستيراد بنجاح: ${data.imported || 0} صنف (جديد: ${data.created || 0}، محدّث: ${data.updated || 0}، مربوط: ${data.linkedProducts || 0})`,
+          'success'
+        );
+        importRawText.value = '';
+        isImportModalOpen.value = false;
+        await fetchInventory(true);
+      } catch (err) {
+        const msg = normalizeFetchError(err, 'تعذر الاتصال بالخادم لاستيراد البيانات');
+        importError.value = msg;
+        toast.show(msg, 'danger');
+      } finally {
+        isImporting.value = false;
+      }
+    };
+
+    // Sync all shop products to MongoDB inventory with quantity 0 for new items
     const isSyncing = ref(false);
     const syncAllProducts = async () => {
       isSyncing.value = true;
@@ -1330,6 +1488,7 @@ export default {
     // Stock Adjustment Handlers
     const adjustStock = async (item, delta) => {
       const oldQty = item.quantity;
+      const oldAvail = item.available_qty;
       const newQty = Math.max(0, oldQty + delta);
       item.quantity = newQty;
       item.available_qty = Math.max(0, newQty - (item.reserved_qty || 0));
@@ -1340,16 +1499,15 @@ export default {
           body: JSON.stringify({ quantity: newQty })
         });
         if (!res.ok) {
-          await pb.collection('inventory').update(item.id, {
-            quantity: newQty,
-            last_updated_legacy: new Date().toISOString()
-          });
+          const msg = await parseApiError(res, 'فشل حفظ التعديل في الخادم');
+          throw new Error(msg);
         }
         toast.show(`تم تحديث مخزون "${item.name}" إلى ${newQty}`, 'success');
       } catch (err) {
         console.error('Adjust stock error:', err);
         item.quantity = oldQty;
-        toast.show('فشل حفظ التعديل في الخادم', 'danger');
+        item.available_qty = oldAvail;
+        toast.show(normalizeFetchError(err, 'فشل حفظ التعديل في الخادم'), 'danger');
         fetchInventory(false);
       }
     };
@@ -1364,6 +1522,9 @@ export default {
     const saveExactQuantity = async () => {
       if (!adjustingItem.value) return;
       const item = adjustingItem.value;
+      const oldQty = item.quantity;
+      const oldMinStock = item.min_stock;
+      const oldAvail = item.available_qty;
       const newQty = Math.max(0, Math.round(Number(adjustExactQty.value) || 0));
       const newMinStock = Math.max(0, Math.round(Number(adjustMinStock.value) || 0));
       item.quantity = newQty;
@@ -1376,17 +1537,17 @@ export default {
           body: JSON.stringify({ quantity: newQty, min_stock: newMinStock })
         });
         if (!res.ok) {
-          await pb.collection('inventory').update(item.id, {
-            quantity: newQty,
-            min_stock: newMinStock,
-            last_updated_legacy: new Date().toISOString()
-          });
+          const msg = await parseApiError(res, 'فشل حفظ التعديلات');
+          throw new Error(msg);
         }
         toast.show(`تم ضبط صنف "${item.name}" (الكمية: ${newQty}، الحد الأدنى: ${newMinStock})`, 'success');
         isAdjustModalOpen.value = false;
       } catch (err) {
         console.error('Save exact quantity error:', err);
-        toast.show('فشل حفظ التعديلات', 'danger');
+        item.quantity = oldQty;
+        item.min_stock = oldMinStock;
+        item.available_qty = oldAvail;
+        toast.show(normalizeFetchError(err, 'فشل حفظ التعديلات'), 'danger');
         fetchInventory(false);
       }
     };
@@ -1458,6 +1619,15 @@ export default {
       }, 150);
     };
 
+    // Visibility-aware polling replaces external PocketBase realtime subscription
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (!anyInvModalOpen.value && !loading.value && !isSyncing.value && !isImporting.value) {
+          fetchInventory(false);
+        }
+      }
+    };
+
     // Lifecycle
     onMounted(() => {
       printDate.value = new Date().toLocaleDateString('ar-LY', {
@@ -1468,32 +1638,40 @@ export default {
 
       fetchInventory(false);
 
-      // Subscribe to realtime PocketBase updates
-      try {
-        pb.collection('inventory').subscribe('*', () => {
-          fetchInventory(false);
-        });
-      } catch (e) {
-        console.warn('Realtime subscription skipped:', e);
-      }
-
       if (typeof window !== 'undefined') {
         window.addEventListener('keydown', handleInvKeydown);
+        pollTimerId = window.setInterval(() => {
+          if (
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible' &&
+            !anyInvModalOpen.value &&
+            !loading.value &&
+            !isSyncing.value &&
+            !isImporting.value
+          ) {
+            fetchInventory(false);
+          }
+        }, POLL_INTERVAL_MS);
+      }
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
       }
     });
 
     onUnmounted(() => {
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', handleInvKeydown);
+        if (pollTimerId !== null) {
+          window.clearInterval(pollTimerId);
+          pollTimerId = null;
+        }
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       if (isInvScrollLocked) {
         unlockBodyScroll(false);
         isInvScrollLocked = false;
-      }
-      try {
-        pb.collection('inventory').unsubscribe('*');
-      } catch (e) {
-        console.warn('[InventoryTab] Realtime unsubscribe skipped:', e);
       }
     });
 
@@ -1537,7 +1715,16 @@ export default {
       saveExactQuantity,
       triggerPrint,
       isSyncing,
-      syncAllProducts
+      syncAllProducts,
+      isImportModalOpen,
+      importRawText,
+      importError,
+      isImporting,
+      importDialogRef,
+      openImportModal,
+      closeImportModal,
+      handleImportFileChange,
+      submitInventoryImport
     };
   }
 };
@@ -2929,6 +3116,72 @@ export default {
     font-weight: 800;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+}
+
+.inv-import-dialog {
+  max-width: 560px;
+}
+
+.inv-import-guide {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #1e293b;
+}
+
+.inv-import-guide ul {
+  margin: 8px 0 0;
+  padding-right: 20px;
+}
+
+.inv-import-guide code {
+  background: #e2e8f0;
+  color: #0f172a;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.inv-file-input {
+  padding: 8px 12px;
+  min-height: 44px;
+}
+
+.inv-import-textarea {
+  resize: vertical;
+  min-height: 120px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+}
+
+.inv-import-error {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.inv-import-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .inv-import-textarea {
+    font-size: 16px;
   }
 }
 

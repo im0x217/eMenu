@@ -49,3 +49,12 @@ Additionally, Shop 2 warehouse quantities are managed in an external **PocketBas
   - Cross-database operations (`emenu.customers`/`emenu.payments` alongside `emenu2.orders`) and PocketBase HTTP mutations are **eventually consistent**, not ACID-atomic.
   - `server.js` must enforce strict `MongoClient` timeouts, bounded PocketBase timeouts/retries/circuit-breaking, and structured warning logs (no empty `.catch(() => {})` on cross-collection cascades or index creation).
   - Full-database restores must handle both `emenu.*` and `emenu2.*` namespaces atomically or in coordinated maintenance windows.
+
+## Amendment (2026-12-19): Migration from PocketBase (PikaPods) to MongoDB `emenu2.inventory`
+
+Following an outage (HTTP 502) on the external PikaPods PocketBase host (`crystal-crocodile.pikapod.net`), Shop 2 live warehouse inventory was migrated off PocketBase onto the existing free MongoDB cluster inside `emenu2.inventory`:
+
+- **Why:** Eliminates the external hosting dependency and HTTP SPOF, enables atomic quantity adjustments via MongoDB aggregation-pipeline `findOneAndUpdate`, removes the `pocketbase` SDK from the frontend bundle, and includes inventory in `performFullDatabaseBackup` (`21` collections total: `14` `emenu` + `7` `emenu2`).
+- **ID Compatibility:** Each `emenu2.inventory` document stores a unique string `recordId` preserving historical 15-character PocketBase IDs referenced by `emenu2.products.inventoryLink.recordId` and `emenu2.stock_reservations.items[].inventoryRecordId`.
+- **Migration & Import:** `GET /api/admin/inventory/items` lazily auto-seeds missing storage products at `quantity: 0` when `emenu2.inventory` is empty. Admins can import existing PikaPods counts via `POST /api/admin/inventory/import` (JSON/CSV upload/paste or one-time pull from configured `POCKETBASE_URL`) or offline via `scripts/import_inventory_from_pocketbase.cjs` (`--file`, `--sqlite`, `--url`).
+- **Realtime Updates:** Replaced PocketBase SSE subscriptions in `InventoryTab.vue` with visibility-aware polling (every 30s while visible and idle, plus refresh on `visibilitychange`).

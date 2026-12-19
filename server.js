@@ -24,8 +24,6 @@ const {
 } = require("./src/errors/AppError");
 const {
   fetchWithTimeout,
-  retryTransient,
-  CircuitBreaker,
 } = require("./src/infra/resilience");
 const {
   withOptionalTransaction,
@@ -45,6 +43,16 @@ const {
   normalizeOrderQuantity,
 } = require("./src/domain/pricing");
 const { attachDisplayImages } = require("./src/domain/catalog");
+const {
+  DEFAULT_MIN_STOCK,
+  normalizeInventoryRecord,
+  buildInventoryIdFilter,
+  computeNextLegacyId,
+  parseInventoryImportPayload,
+  adjustInventoryQuantityAtomic,
+  ensureInventorySeededFromProducts,
+  upsertImportedInventoryRecords,
+} = require("./src/domain/inventory");
 const { createRateLimiter } = require("./src/middleware/rateLimit");
 const { registerDebugRoutes } = require("./src/domains/debug/routes");
 const {
@@ -487,6 +495,7 @@ let employeesCollection, employeeJobsCollection, employeeTransactionsCollection;
 let backupsCollection;
 let telemetryCollection;
 let stockReservationsCollection;
+let inventoryCollection;
 let mongoConnected = false;
 
 // ============ IN-MEMORY ANALYTICS CACHE ============
@@ -505,139 +514,35 @@ const invalidateAnalyticsCache = (targetShop = null) => {
   }
 };
 
-// ============ POCKETBASE INVENTORY INTEGRATION ============
-const POCKETBASE_URL = config.pocketbaseUrl;
-const pbCircuitBreaker = new CircuitBreaker({ failureThreshold: 5, cooldownMs: 30000 });
-const IDEMPOTENT_PB_METHODS = new Set(['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS']);
+// ============ MONGODB INVENTORY INTEGRATION (SHOP 2: emenu2.inventory) ============
+const POCKETBASE_URL = config.pocketbaseUrl; // Optional legacy source for one-time import only
 
-// Resilient fetch wrapper for PocketBase REST API (circuit breaker + transient retry + 8s timeout)
-const pbFetch = async (apiPath, options = {}) => {
-  const method = String(options.method || 'GET').toUpperCase();
-  const isIdempotent = IDEMPOTENT_PB_METHODS.has(method) || options.idempotent === true;
-  const url = `${POCKETBASE_URL}/api${apiPath}`;
-
-  const runAttempt = async () => {
-    let res;
-    try {
-      res = await fetchWithTimeout(
-        url,
-        {
-          ...options,
-          method,
-          headers: {
-            'Content-Type': 'application/json',
-            ...options.headers,
-          },
-        },
-        8000
-      );
-    } catch (networkErr) {
-      throw new UpstreamError(`PocketBase ${method} ${apiPath} network error`, {
-        statusCode: 503,
-        code: 'POCKETBASE_UNREACHABLE',
-        retryable: true,
-        details: networkErr?.message,
-        cause: networkErr,
-      });
-    }
-
-    if (!res.ok) {
-      const body = await res.text().catch((readErr) => {
-        console.warn('[PocketBase] Failed reading error body:', readErr?.message);
-        return '';
-      });
-      const status = res.status;
-      const isTransientStatus = status === 408 || status === 429 || status >= 500;
-      if (!isTransientStatus) {
-        throw new AppError(`PocketBase ${method} ${apiPath} -> ${status}`, {
-          statusCode: status,
-          code: `POCKETBASE_HTTP_${status}`,
-          retryable: false,
-          isUpstream: true,
-          details: body,
-        });
-      }
-      throw new UpstreamError(`PocketBase ${method} ${apiPath} -> ${status}`, {
-        statusCode: status >= 500 ? 502 : status,
-        code: `POCKETBASE_HTTP_${status}`,
-        retryable: true,
-        details: body,
-      });
-    }
-
-    if (res.status === 204 || res.status === 205) return null;
-    const bodyText = await res.text();
-    if (!bodyText) return null;
-    try {
-      return JSON.parse(bodyText);
-    } catch (parseErr) {
-      throw new UpstreamError(`PocketBase ${method} ${apiPath} returned invalid JSON`, {
-        statusCode: 502,
-        code: 'POCKETBASE_INVALID_JSON',
-        retryable: false,
-        details: bodyText.slice(0, 500),
-        cause: parseErr,
-      });
-    }
-  };
-
-  return pbCircuitBreaker.exec(() =>
-    retryTransient(runAttempt, {
-      maxAttempts: isIdempotent ? 3 : 1,
-      baseDelayMs: 250,
-      isRetryable: (err) => {
-        if (!isIdempotent) return false;
-        if (!err || err.retryable === false) return false;
-        const st = err.statusCode ?? err.status;
-        if (typeof st === 'number' && st >= 400 && st < 500 && st !== 408 && st !== 429) {
-          return false;
-        }
-        return true;
-      },
-    })
-  );
-};
-
-// Read current inventory level for a PocketBase record
+// Read current inventory level for a MongoDB inventory record
 const getInventoryStock = async (recordId) => {
-  if (!recordId) return null;
-  try {
-    return await pbFetch(`/collections/inventory/records/${recordId}`);
-  } catch (err) {
-    if (err?.statusCode === 404 || (err?.message && (err.message.includes('404') || err.message.includes("wasn't found")))) {
-      return null;
-    }
-    throw err;
-  }
+  if (!recordId || !inventoryCollection) return null;
+  const doc = await inventoryCollection.findOne(buildInventoryIdFilter(recordId));
+  return normalizeInventoryRecord(doc);
 };
 
-// Adjust inventory quantity by delta (negative to deduct, positive to return)
+// Adjust inventory quantity atomically by delta (negative to deduct, positive to return)
 const adjustInventoryStock = async (recordId, delta) => {
-  if (!recordId || delta === 0) return null;
-  const current = await getInventoryStock(recordId);
-  if (!current) {
-    console.warn(`[Inventory] adjustInventoryStock: Record ${recordId} not found in PocketBase`);
+  if (!recordId || !inventoryCollection || delta === 0) return null;
+  const result = await adjustInventoryQuantityAtomic(inventoryCollection, recordId, delta);
+  if (!result.found) {
+    console.warn(`[Inventory] adjustInventoryStock: Record ${recordId} not found in emenu2.inventory`);
     return null;
   }
-  const currentQty = typeof current.quantity === 'number' ? current.quantity : 0;
-  const newQty = Math.max(0, currentQty + delta);
-  return pbFetch(`/collections/inventory/records/${recordId}`, {
-    method: 'PATCH',
-    body: JSON.stringify({
-      quantity: newQty,
-      last_updated_legacy: new Date().toISOString(),
-    }),
-  });
+  return result.item;
 };
 
 // Reserve inventory for a newly created Shop 2 order (non-blocking)
 const reserveInventoryForOrder = async (orderDoc) => {
-  if (!stockReservationsCollection || !productsCollection2 || !orderDoc) return [];
+  if (!stockReservationsCollection || !productsCollection2 || !inventoryCollection || !orderDoc) return [];
   // Never reserve inventory if order is already cancelled
   if (orderDoc.status === 'cancelled') return [];
 
   const reservationItems = [];
-  let cachedPbRecords = null;
+  let cachedInventoryRecords = null;
 
   for (const item of (orderDoc.items || [])) {
     try {
@@ -657,19 +562,19 @@ const reserveInventoryForOrder = async (orderDoc) => {
 
       let link = product.inventoryLink;
       if (!link || !link.recordId) {
-        // Auto-heal: Attempt exact dynamic lookup in PocketBase inventory
+        // Auto-heal: Attempt exact dynamic lookup in emenu2.inventory
         try {
-          if (!cachedPbRecords) {
-            const pbData = await pbFetch("/collections/inventory/records?perPage=500");
-            cachedPbRecords = Array.isArray(pbData.items) ? pbData.items : [];
+          if (!cachedInventoryRecords) {
+            cachedInventoryRecords = await inventoryCollection.find({}).toArray();
           }
           const normProdName = normalizeArabicText(product.name || item.name);
-          const pbMatch = cachedPbRecords.find(p => normalizeArabicText(p.name) === normProdName);
-          if (pbMatch) {
+          const invMatch = cachedInventoryRecords.find(p => normalizeArabicText(p.name) === normProdName);
+          if (invMatch) {
+            const matchedRecId = invMatch.recordId ? String(invMatch.recordId) : String(invMatch._id);
             link = {
-              recordId: pbMatch.id,
-              legacyId: pbMatch.legacy_id || '',
-              itemName: pbMatch.name,
+              recordId: matchedRecId,
+              legacyId: invMatch.legacy_id || '',
+              itemName: invMatch.name,
               conversionFactor: 1
             };
             await productsCollection2.updateOne(
@@ -677,7 +582,7 @@ const reserveInventoryForOrder = async (orderDoc) => {
               { $set: { inventoryLink: link } }
             );
             product.inventoryLink = link;
-            console.log(`[Inventory] Auto-linked product "${product.name}" to PB item "${pbMatch.name}" (${pbMatch.id})`);
+            console.log(`[Inventory] Auto-linked product "${product.name}" to inventory item "${invMatch.name}" (${matchedRecId})`);
           }
         } catch (matchErr) {
           console.error(`[Inventory] Dynamic auto-link failed for "${product.name}":`, matchErr.message);
@@ -686,34 +591,25 @@ const reserveInventoryForOrder = async (orderDoc) => {
 
       if (!link || !link.recordId) continue;
 
-      const before = await getInventoryStock(link.recordId);
-      if (!before) {
-        console.warn(`[Inventory] Skipping reservation for "${item.name}": PB item ${link.recordId} not found`);
-        continue;
-      }
-
       const factor = Number(link.conversionFactor) || 1;
-      const reserveQty = (Number(item.quantity) || 1) * factor;
-      const prevStock = typeof before.quantity === 'number' ? before.quantity : 0;
-
-      // Only deduct up to available physical stock; never create negative inventory
-      const actualDeducted = Math.min(prevStock, reserveQty);
-
-      if (actualDeducted > 0) {
-        await adjustInventoryStock(link.recordId, -actualDeducted);
+      const reserveQty = Math.max(0, (Number(item.quantity) || 1) * factor);
+      const adjustResult = await adjustInventoryQuantityAtomic(inventoryCollection, link.recordId, -reserveQty);
+      if (!adjustResult.found) {
+        console.warn(`[Inventory] Skipping reservation for "${item.name}": inventory item ${link.recordId} not found`);
+        continue;
       }
 
       reservationItems.push({
         productId: product._id ? product._id.toString() : item.productId,
         productName: item.name || product.name,
         inventoryRecordId: link.recordId,
-        inventoryItemName: link.itemName || before.name || '',
+        inventoryItemName: link.itemName || adjustResult.item?.name || '',
         orderedQty: item.quantity,
         conversionFactor: factor,
         reservedQty: reserveQty,
-        actuallyDeducted: actualDeducted, // Explicitly tracked to prevent returning unexisted values
-        previousStock: prevStock,
-        newStock: Math.max(0, prevStock - reserveQty),
+        actuallyDeducted: adjustResult.actualDeducted, // Explicitly tracked to prevent returning phantom stock
+        previousStock: adjustResult.previousStock,
+        newStock: adjustResult.newStock,
       });
     } catch (err) {
       console.error(`[Inventory] Reserve failed for "${item.name}":`, err.message);
@@ -903,18 +799,23 @@ const reconcileInventoryStock = async () => {
   }
 };
 
-// Helper: Cascade sync a Shop 2 product to PocketBase inventory
-const cascadeProductToPocketBase = async (productDoc, hasStorage) => {
-  if (!productsCollection2 || !productDoc) return null;
+// Helper: Cascade sync a Shop 2 product to MongoDB emenu2.inventory
+const cascadeProductToInventory = async (productDoc, hasStorage) => {
+  if (!productsCollection2 || !inventoryCollection || !productDoc) return null;
   try {
     const shouldHaveStorage = hasStorage === true || hasStorage === 'true';
+    const cleanName = String(productDoc.name || '').trim();
+    const cleanCategory = String(productDoc.category || 'عام').trim();
+    const normName = normalizeArabicText(cleanName);
+    const now = new Date();
+    const nowIso = now.toISOString();
 
     if (!shouldHaveStorage) {
-      // If product should not have storage, delete its PB record if one exists
+      // If product should not have storage, remove its inventory record if one exists
       if (productDoc.inventoryLink?.recordId) {
-        await pbFetch(`/collections/inventory/records/${productDoc.inventoryLink.recordId}`, {
-          method: 'DELETE'
-        }).catch(err => console.warn('[Inventory Cascade] Delete PB record error:', err.message));
+        await inventoryCollection
+          .deleteOne(buildInventoryIdFilter(productDoc.inventoryLink.recordId))
+          .catch(err => console.warn('[Inventory Cascade] Delete inventory record error:', err.message));
         await productsCollection2.updateOne(
           { _id: productDoc._id },
           { $set: { hasStorage: false, inventoryLink: null } }
@@ -928,66 +829,85 @@ const cascadeProductToPocketBase = async (productDoc, hasStorage) => {
       return null;
     }
 
-    // Product should have storage
+    // Product should have storage and already has a linked recordId
     if (productDoc.inventoryLink?.recordId) {
-      // Update existing PB record name and category to match the product
-      await pbFetch(`/collections/inventory/records/${productDoc.inventoryLink.recordId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: productDoc.name.trim(),
-          category: (productDoc.category || 'عام').trim(),
-          last_updated_legacy: new Date().toISOString()
-        })
-      }).catch(err => console.warn('[Inventory Cascade] Update PB record error:', err.message));
+      const existingRecId = String(productDoc.inventoryLink.recordId).trim();
+      const existingLegacy = String(productDoc.inventoryLink.legacyId || '').trim();
+      let nextLegacy = existingLegacy;
+      if (!nextLegacy) {
+        const docs = await inventoryCollection.find({}).project({ legacy_id: 1 }).toArray();
+        nextLegacy = computeNextLegacyId(docs);
+      }
+
+      await inventoryCollection.updateOne(
+        { recordId: existingRecId },
+        {
+          $set: {
+            name: cleanName,
+            normalizedName: normName,
+            category: cleanCategory,
+            last_updated_legacy: nowIso,
+            updatedAt: now,
+          },
+          $setOnInsert: {
+            recordId: existingRecId,
+            legacy_id: nextLegacy,
+            quantity: 0,
+            min_stock: DEFAULT_MIN_STOCK,
+            createdAt: now,
+          },
+        },
+        { upsert: true }
+      );
 
       await productsCollection2.updateOne(
         { _id: productDoc._id },
         {
           $set: {
             hasStorage: true,
-            'inventoryLink.itemName': productDoc.name.trim()
-          }
+            'inventoryLink.itemName': cleanName,
+            'inventoryLink.legacyId': nextLegacy,
+          },
         }
       );
-      return productDoc.inventoryLink;
+      return {
+        ...productDoc.inventoryLink,
+        itemName: cleanName,
+        legacyId: nextLegacy,
+      };
     }
 
-    // Product hasStorage is true, but no inventoryLink exists: create or find one
-    const pbList = await pbFetch("/collections/inventory/records?perPage=500").catch((pbErr) => {
-      console.warn('[Inventory Cascade] Failed listing PocketBase records:', pbErr?.message);
-      return { items: [] };
-    });
-    const records = Array.isArray(pbList.items) ? pbList.items : [];
-    let maxId = 0;
-    for (const r of records) {
-      const lid = parseInt(r.legacy_id, 10);
-      if (!isNaN(lid) && lid > maxId) maxId = lid;
-    }
+    // Product hasStorage is true, but no inventoryLink exists: match existing or create one
+    const records = await inventoryCollection.find({}).toArray();
+    let matchedInv =
+      records.find(r => String(r.name || '').trim() === cleanName) ||
+      records.find(r => (r.normalizedName || normalizeArabicText(r.name)) === normName);
 
-    const normName = normalizeArabicText(productDoc.name);
-    let matchedPb = records.find(r => r.name.trim() === productDoc.name.trim())
-      || records.find(r => normalizeArabicText(r.name) === normName);
-
-    if (!matchedPb) {
-      const nextId = (maxId + 1).toString();
-      matchedPb = await pbFetch("/collections/inventory/records", {
-        method: 'POST',
-        body: JSON.stringify({
-          name: productDoc.name.trim(),
-          category: (productDoc.category || 'عام').trim(),
-          quantity: 0,
-          min_stock: 0,
-          legacy_id: nextId,
-          last_updated_legacy: new Date().toISOString()
-        })
-      });
+    if (!matchedInv) {
+      const newObjectId = new ObjectId();
+      const recordId = newObjectId.toString();
+      const legacyId = computeNextLegacyId(records);
+      matchedInv = {
+        _id: newObjectId,
+        recordId,
+        legacy_id: legacyId,
+        name: cleanName,
+        normalizedName: normName,
+        category: cleanCategory,
+        quantity: 0,
+        min_stock: DEFAULT_MIN_STOCK,
+        last_updated_legacy: nowIso,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await inventoryCollection.insertOne(matchedInv);
     }
 
     const link = {
-      recordId: matchedPb.id,
-      legacyId: matchedPb.legacy_id || '',
-      itemName: matchedPb.name,
-      conversionFactor: 1
+      recordId: matchedInv.recordId ? String(matchedInv.recordId) : String(matchedInv._id),
+      legacyId: matchedInv.legacy_id ? String(matchedInv.legacy_id) : '',
+      itemName: matchedInv.name || cleanName,
+      conversionFactor: 1,
     };
 
     await productsCollection2.updateOne(
@@ -996,7 +916,7 @@ const cascadeProductToPocketBase = async (productDoc, hasStorage) => {
     );
     return link;
   } catch (err) {
-    console.error('[Inventory Cascade] Failed to cascade product to PocketBase:', err.message);
+    console.error('[Inventory Cascade] Failed to cascade product to MongoDB inventory:', err.message);
     return null;
   }
 };
@@ -2300,7 +2220,7 @@ app.post("/api/shop2/products", checkMongoDB, requireAdminShop("shop2"), upload.
     });
 
     if (hasStorage) {
-      await cascadeProductToPocketBase({
+      await cascadeProductToInventory({
         _id: insertResult.insertedId,
         name,
         category
@@ -2386,8 +2306,8 @@ app.put("/api/shop2/products/:id", checkMongoDB, requireAdminShop("shop2"), uplo
       }
     );
 
-    // Cascade changes to PocketBase
-    await cascadeProductToPocketBase({
+    // Cascade changes to MongoDB inventory
+    await cascadeProductToInventory({
       _id: new ObjectId(req.params.id),
       name,
       category,
@@ -2412,11 +2332,11 @@ app.delete("/api/shop2/products/:id", checkMongoDB, requireAdminShop("shop2"), a
     const product = await productsCollection2.findOne({ _id: new ObjectId(req.params.id) });
     if (product) {
       await deleteProductImageFromS3(product);
-      // Cascade delete PocketBase inventory item
-      if (product.inventoryLink?.recordId) {
-        await pbFetch(`/collections/inventory/records/${product.inventoryLink.recordId}`, {
-          method: 'DELETE'
-        }).catch(err => console.warn('[Inventory Cascade] Delete PB item error:', err.message));
+      // Cascade delete MongoDB inventory item
+      if (product.inventoryLink?.recordId && inventoryCollection) {
+        await inventoryCollection
+          .deleteOne(buildInventoryIdFilter(product.inventoryLink.recordId))
+          .catch(err => console.warn('[Inventory Cascade] Delete inventory item error:', err.message));
       }
     }
     await productsCollection2.deleteOne({ _id: new ObjectId(req.params.id) });
@@ -3432,11 +3352,24 @@ app.put("/api/admin/orders/:id", checkMongoDB, checkStaff, async (req, res) => {
 
 // ============ INVENTORY INTEGRATION ADMIN ROUTES ============
 
-// 1. Fetch inventory items list from PocketBase with computed active reservations
+// 1. Fetch inventory items list from MongoDB emenu2.inventory with computed active reservations
 app.get("/api/admin/inventory/items", checkMongoDB, checkStaffShop("shop2"), async (req, res) => {
   try {
-    const pbData = await pbFetch("/collections/inventory/records?sort=name&perPage=500");
-    const records = Array.isArray(pbData.items) ? pbData.items : (Array.isArray(pbData) ? pbData : []);
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
+    }
+
+    const existingCount = await inventoryCollection.estimatedDocumentCount();
+    if (existingCount === 0) {
+      await ensureInventorySeededFromProducts({
+        inventoryCollection,
+        productsCollection: productsCollection2,
+        normalizeArabicText,
+      });
+    }
+
+    const rawDocs = await inventoryCollection.find({}).sort({ name: 1 }).toArray();
+    const records = rawDocs.map(normalizeInventoryRecord).filter(Boolean);
 
     const shop = req.query.shop || "shop2";
     const targetColl = (shop === "shop1") ? productsCollection : productsCollection2;
@@ -3553,13 +3486,12 @@ app.get("/api/admin/inventory/items", checkMongoDB, checkStaffShop("shop2"), asy
         };
       });
 
-    res.json({ success: true, items: enriched });
+    res.json({ success: true, items: enriched, storage: "mongodb" });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      statusCode: 502,
-      code: "POCKETBASE_UNAVAILABLE",
-      fallbackMessage: "تعذر الاتصال بخادم المخزون PocketBase",
-      extra: { unreachable: true },
+      statusCode: 500,
+      code: "INVENTORY_DB_ERROR",
+      fallbackMessage: "تعذر تحميل بيانات المخزون من قاعدة البيانات",
     });
   }
 });
@@ -3590,45 +3522,55 @@ app.get("/api/admin/inventory/stock/:recordId", checkMongoDB, checkStaffShop("sh
     });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      statusCode: 502,
-      code: "POCKETBASE_UNAVAILABLE",
-      fallbackMessage: "تعذر جلب رصيد الصنف من خادم المخزون",
+      statusCode: 500,
+      code: "INVENTORY_DB_ERROR",
+      fallbackMessage: "تعذر جلب رصيد الصنف من قاعدة البيانات",
     });
   }
 });
 
-// 2a. Adjust or set quantity of an inventory item in PocketBase
+// 2a. Adjust or set quantity of an inventory item in MongoDB
 app.patch("/api/admin/inventory/items/:id/quantity", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
   const { id } = req.params;
-  const { quantity, delta } = req.body;
+  const { quantity, delta } = req.body || {};
 
   try {
-    let newQty;
-    if (typeof quantity === 'number') {
-      newQty = Math.max(0, Math.round(quantity));
-    } else if (typeof delta === 'number') {
-      const current = await getInventoryStock(id);
-      if (!current) {
-        return sendSafeError(res, req, new NotFoundError("الصنف غير موجود في المخزون"));
-      }
-      const currentQty = typeof current.quantity === 'number' ? current.quantity : 0;
-      newQty = Math.max(0, currentQty + Math.round(delta));
-    } else {
-      return res.status(400).json({ error: "Missing quantity or delta parameter" });
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
     }
 
-    const updated = await pbFetch(`/collections/inventory/records/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        quantity: newQty,
-        last_updated_legacy: new Date().toISOString()
-      })
-    });
+    if (typeof quantity === 'number' && Number.isFinite(quantity)) {
+      const newQty = Math.max(0, Math.round(quantity));
+      const now = new Date();
+      const updatedDoc = await inventoryCollection.findOneAndUpdate(
+        buildInventoryIdFilter(id),
+        {
+          $set: {
+            quantity: newQty,
+            last_updated_legacy: now.toISOString(),
+            updatedAt: now,
+          },
+        },
+        { returnDocument: 'after' }
+      );
+      if (!updatedDoc) {
+        return sendSafeError(res, req, new NotFoundError("الصنف غير موجود في المخزون"));
+      }
+      return res.json({ success: true, item: normalizeInventoryRecord(updatedDoc), quantity: newQty });
+    }
 
-    res.json({ success: true, item: updated, quantity: newQty });
+    if (typeof delta === 'number' && Number.isFinite(delta)) {
+      const adjustResult = await adjustInventoryQuantityAtomic(inventoryCollection, id, delta);
+      if (!adjustResult.found) {
+        return sendSafeError(res, req, new NotFoundError("الصنف غير موجود في المخزون"));
+      }
+      return res.json({ success: true, item: adjustResult.item, quantity: adjustResult.newStock });
+    }
+
+    return res.status(400).json({ error: "Missing quantity or delta parameter" });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      fallbackMessage: "تعذر تحديث كمية الصنف في خادم المخزون",
+      fallbackMessage: "تعذر تحديث كمية الصنف في قاعدة البيانات",
     });
   }
 });
@@ -3636,65 +3578,79 @@ app.patch("/api/admin/inventory/items/:id/quantity", checkMongoDB, requireAdminS
 // 2b. Update item details (name, category, min_stock, quantity)
 app.put("/api/admin/inventory/items/:id", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
   const { id } = req.params;
-  const { name, category, min_stock, quantity } = req.body;
+  const { name, category, min_stock, quantity } = req.body || {};
 
   try {
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
+    }
+    const now = new Date();
     const payload = {
-      last_updated_legacy: new Date().toISOString()
+      last_updated_legacy: now.toISOString(),
+      updatedAt: now,
     };
-    if (name !== undefined) payload.name = String(name).trim();
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      payload.name = cleanName;
+      payload.normalizedName = normalizeArabicText(cleanName);
+    }
     if (category !== undefined) payload.category = String(category).trim();
-    if (min_stock !== undefined) payload.min_stock = Math.max(0, Math.round(Number(min_stock)));
-    if (quantity !== undefined) payload.quantity = Math.max(0, Math.round(Number(quantity)));
+    if (min_stock !== undefined) payload.min_stock = Math.max(0, Math.round(Number(min_stock) || 0));
+    if (quantity !== undefined) payload.quantity = Math.max(0, Math.round(Number(quantity) || 0));
 
-    const updated = await pbFetch(`/collections/inventory/records/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload)
-    });
+    const updatedDoc = await inventoryCollection.findOneAndUpdate(
+      buildInventoryIdFilter(id),
+      { $set: payload },
+      { returnDocument: 'after' }
+    );
+    if (!updatedDoc) {
+      return sendSafeError(res, req, new NotFoundError("الصنف غير موجود في المخزون"));
+    }
 
-    res.json({ success: true, item: updated });
+    res.json({ success: true, item: normalizeInventoryRecord(updatedDoc) });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      fallbackMessage: "تعذر تحديث بيانات الصنف في خادم المخزون",
+      fallbackMessage: "تعذر تحديث بيانات الصنف في قاعدة البيانات",
     });
   }
 });
 
 // 2c. Create new inventory item
 app.post("/api/admin/inventory/items", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
-  const { name, category, quantity, min_stock } = req.body;
-  if (!name || !name.trim()) {
+  const { name, category, quantity, min_stock } = req.body || {};
+  if (!name || !String(name).trim()) {
     return res.status(400).json({ error: "Item name is required" });
   }
 
   try {
-    const pbList = await pbFetch("/collections/inventory/records?perPage=500");
-    const records = Array.isArray(pbList.items) ? pbList.items : [];
-    let maxId = 0;
-    for (const r of records) {
-      const lid = parseInt(r.legacy_id, 10);
-      if (!isNaN(lid) && lid > maxId) maxId = lid;
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
     }
-    const nextId = (maxId + 1).toString();
+    const existingDocs = await inventoryCollection.find({}).project({ legacy_id: 1 }).toArray();
+    const nextId = computeNextLegacyId(existingDocs);
+    const cleanName = String(name).trim();
+    const now = new Date();
+    const newObjectId = new ObjectId();
 
-    const payload = {
-      name: name.trim(),
-      category: (category || '').trim(),
+    const doc = {
+      _id: newObjectId,
+      recordId: newObjectId.toString(),
+      name: cleanName,
+      normalizedName: normalizeArabicText(cleanName),
+      category: String(category || '').trim(),
       quantity: Math.max(0, Math.round(Number(quantity) || 0)),
-      min_stock: Math.max(0, Math.round(Number(min_stock) || 5)),
+      min_stock: Math.max(0, Math.round(Number(min_stock) || DEFAULT_MIN_STOCK)),
       legacy_id: nextId,
-      last_updated_legacy: new Date().toISOString()
+      last_updated_legacy: now.toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
 
-    const created = await pbFetch("/collections/inventory/records", {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-
-    res.json({ success: true, item: created });
+    await inventoryCollection.insertOne(doc);
+    res.json({ success: true, item: normalizeInventoryRecord(doc) });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      fallbackMessage: "تعذر إنشاء الصنف في خادم المخزون",
+      fallbackMessage: "تعذر إنشاء الصنف في قاعدة البيانات",
     });
   }
 });
@@ -3703,13 +3659,24 @@ app.post("/api/admin/inventory/items", checkMongoDB, requireAdminShop("shop2"), 
 app.delete("/api/admin/inventory/items/:id", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
   const { id } = req.params;
   try {
-    await pbFetch(`/collections/inventory/records/${id}`, {
-      method: 'DELETE'
-    });
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
+    }
+    const existing = await inventoryCollection.findOne(buildInventoryIdFilter(id));
+    if (existing) {
+      const recId = existing.recordId ? String(existing.recordId) : String(existing._id);
+      await inventoryCollection.deleteOne({ _id: existing._id });
+      if (productsCollection2) {
+        await productsCollection2.updateMany(
+          { "inventoryLink.recordId": recId },
+          { $unset: { inventoryLink: "" } }
+        );
+      }
+    }
     res.json({ success: true, deleted: true });
   } catch (err) {
     return sendSafeError(res, req, err, {
-      fallbackMessage: "تعذر حذف الصنف من خادم المخزون",
+      fallbackMessage: "تعذر حذف الصنف من قاعدة البيانات",
     });
   }
 });
@@ -3760,9 +3727,9 @@ app.post("/api/admin/inventory/auto-match", checkMongoDB, requireAdminShop("shop
   const targetColl = (shop === "shop1") ? productsCollection : productsCollection2;
 
   try {
-    // 1. Fetch PB items
-    const pbRes = await pbFetch("/collections/inventory/records?perPage=250&sort=name");
-    const pbItems = pbRes.items || [];
+    // 1. Fetch inventory items from MongoDB emenu2.inventory
+    const rawItems = await inventoryCollection.find({}).sort({ name: 1 }).toArray();
+    const pbItems = rawItems.map(normalizeInventoryRecord).filter(Boolean);
 
     // 2. Fetch e-Menu products
     const products = await targetColl.find({}).project({
@@ -3928,99 +3895,99 @@ app.post("/api/admin/inventory/batch-link", checkMongoDB, requireAdminShop("shop
   }
 });
 
-// 3b-2. Sync all Shop products to PocketBase, creating missing items with quantity 0
+// 3b-2. Sync all Shop products to MongoDB emenu2.inventory, creating missing items with quantity 0
 app.post("/api/admin/inventory/sync-all-products", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
   const shop = req.body.shop || "shop2";
   const targetColl = (shop === "shop1") ? productsCollection : productsCollection2;
 
   try {
-    const pbRes = await pbFetch("/collections/inventory/records?perPage=500");
-    const pbItems = Array.isArray(pbRes.items) ? pbRes.items : [];
-
-    let maxLegacyId = 0;
-    for (const item of pbItems) {
-      const num = parseInt(item.legacy_id, 10);
-      if (!isNaN(num) && num > maxLegacyId) maxLegacyId = num;
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
     }
-
-    const pbById = new Map();
-    const pbByExactName = new Map();
-    const pbByNormName = new Map();
-
-    for (const item of pbItems) {
-      pbById.set(item.id, item);
-      pbByExactName.set(item.name.trim(), item);
-      const norm = normalizeArabicText(item.name);
-      if (norm && !pbByNormName.has(norm)) pbByNormName.set(norm, item);
-    }
-
-    const products = await targetColl.find({ hasStorage: { $ne: false } }).toArray();
-    let alreadyLinkedCount = 0;
-    let newlyMatchedCount = 0;
-    let newlyCreatedCount = 0;
-
-    for (const product of products) {
-      const prodName = (product.name || '').trim();
-      if (!prodName) continue;
-
-      if (product.inventoryLink?.recordId && pbById.has(product.inventoryLink.recordId)) {
-        alreadyLinkedCount++;
-        continue;
-      }
-
-      let matchedPb = pbByExactName.get(prodName) || pbByNormName.get(normalizeArabicText(prodName));
-      if (matchedPb) {
-        const linkDoc = {
-          recordId: matchedPb.id,
-          legacyId: matchedPb.legacy_id || '',
-          itemName: matchedPb.name,
-          conversionFactor: 1
-        };
-        await targetColl.updateOne({ _id: product._id }, { $set: { inventoryLink: linkDoc } });
-        newlyMatchedCount++;
-        continue;
-      }
-
-      maxLegacyId++;
-      const nextLegacyIdStr = maxLegacyId.toString();
-      const pbPayload = {
-        name: prodName,
-        category: (product.category || 'عام').trim(),
-        quantity: 0,
-        min_stock: 0,
-        legacy_id: nextLegacyIdStr,
-        last_updated_legacy: new Date().toISOString()
-      };
-
-      const createdItem = await pbFetch('/collections/inventory/records', {
-        method: 'POST',
-        body: JSON.stringify(pbPayload)
-      });
-
-      pbById.set(createdItem.id, createdItem);
-      pbByExactName.set(createdItem.name.trim(), createdItem);
-      const norm = normalizeArabicText(createdItem.name);
-      if (norm) pbByNormName.set(norm, createdItem);
-
-      const linkDoc = {
-        recordId: createdItem.id,
-        legacyId: createdItem.legacy_id || nextLegacyIdStr,
-        itemName: createdItem.name,
-        conversionFactor: 1
-      };
-      await targetColl.updateOne({ _id: product._id }, { $set: { inventoryLink: linkDoc } });
-      newlyCreatedCount++;
-    }
+    const summary = await ensureInventorySeededFromProducts({
+      inventoryCollection,
+      productsCollection: targetColl,
+      normalizeArabicText,
+    });
 
     res.json({
       success: true,
-      totalProducts: products.length,
-      alreadyLinked: alreadyLinkedCount,
-      newlyMatched: newlyMatchedCount,
-      newlyCreated: newlyCreatedCount
+      totalProducts: summary.totalProducts,
+      alreadyLinked: summary.alreadyLinked,
+      newlyMatched: summary.newlyMatched,
+      newlyCreated: summary.newlyCreated,
     });
   } catch (err) {
-    return sendSafeError(res, req, err, { fallbackMessage: "تعذر مزامنة المنتجات مع خادم المخزون" });
+    return sendSafeError(res, req, err, { fallbackMessage: "تعذر مزامنة المنتجات مع المخزون" });
+  }
+});
+
+// 3b-3. Import legacy PocketBase inventory data (JSON, CSV, or one-time pull from configured POCKETBASE_URL)
+app.post("/api/admin/inventory/import", checkMongoDB, requireAdminShop("shop2"), async (req, res) => {
+  try {
+    if (!inventoryCollection) {
+      return res.status(503).json({ error: "Inventory collection not initialized" });
+    }
+
+    let rawInput = null;
+    if (req.body?.source === "pocketbase") {
+      // Strictly pull from configured POCKETBASE_URL only (zero SSRF)
+      let pbRes;
+      try {
+        pbRes = await fetchWithTimeout(
+          `${POCKETBASE_URL}/api/collections/inventory/records?perPage=500`,
+          { headers: { Accept: "application/json" } },
+          10000
+        );
+      } catch (networkErr) {
+        return sendSafeError(res, req, networkErr, {
+          statusCode: 502,
+          code: "POCKETBASE_IMPORT_UNREACHABLE",
+          fallbackMessage: "تعذر السحب من خادم PikaPods حالياً (تأكد من تشغيله أو استخدم استيراد ملف JSON/CSV)",
+        });
+      }
+
+      if (!pbRes.ok) {
+        return res.status(502).json({
+          success: false,
+          code: "POCKETBASE_IMPORT_HTTP_ERROR",
+          error: "تعذر السحب من خادم PikaPods حالياً (تأكد من تشغيله أو استخدم استيراد ملف JSON/CSV)",
+          message: "تعذر السحب من خادم PikaPods حالياً (تأكد من تشغيله أو استخدم استيراد ملف JSON/CSV)",
+          requestId: req.id,
+        });
+      }
+
+      rawInput = await pbRes.text();
+    } else {
+      rawInput = req.body?.rawData ?? req.body?.data ?? req.body?.items;
+    }
+
+    let parsed;
+    try {
+      parsed = parseInventoryImportPayload(rawInput);
+    } catch (parseErr) {
+      return sendSafeError(res, req, new ValidationError(parseErr.message || "صيغة بيانات الاستيراد غير صالحة"));
+    }
+
+    if (!parsed.records || parsed.records.length === 0) {
+      return sendSafeError(res, req, new ValidationError("لم يتم العثور على أصناف صالحة في البيانات المدخلة"));
+    }
+
+    const summary = await upsertImportedInventoryRecords({
+      inventoryCollection,
+      productsCollection: productsCollection2,
+      records: parsed.records,
+      normalizeArabicText,
+    });
+
+    res.json({
+      success: true,
+      format: parsed.format,
+      skippedCount: parsed.skippedCount,
+      ...summary,
+    });
+  } catch (err) {
+    return sendSafeError(res, req, err, { fallbackMessage: "تعذر استيراد بيانات المخزون" });
   }
 });
 
@@ -4156,17 +4123,9 @@ app.post("/api/admin/inventory/reconcile", checkMongoDB, requireAdminShop("shop2
 // 6. Overall inventory sync status & health check
 app.get("/api/admin/inventory/status", checkMongoDB, checkStaffShop("shop2"), async (req, res) => {
   try {
-    let pbConnected = false;
     let totalItems = 0;
-    let pbError = null;
-
-    try {
-      const pbRes = await pbFetch("/collections/inventory/records?perPage=1");
-      pbConnected = true;
-      totalItems = pbRes.totalItems || (Array.isArray(pbRes.items) ? pbRes.items.length : 0);
-    } catch (e) {
-      console.warn("[Inventory Status] PocketBase check failed:", e?.message);
-      pbError = "تعذر الاتصال بخادم المخزون";
+    if (inventoryCollection) {
+      totalItems = await inventoryCollection.countDocuments({});
     }
 
     let activeReservationsCount = 0;
@@ -4183,10 +4142,16 @@ app.get("/api/admin/inventory/status", checkMongoDB, checkStaffShop("shop2"), as
 
     res.json({
       success: true,
+      storage: "mongodb",
+      inventory: {
+        connected: mongoConnected,
+        backend: "mongodb",
+        totalItems
+      },
       pocketbase: {
-        connected: pbConnected,
-        url: POCKETBASE_URL,
-        error: pbError,
+        connected: mongoConnected,
+        url: "mongodb://emenu2.inventory",
+        error: null,
         totalItems
       },
       reservations: {
@@ -6776,7 +6741,7 @@ const performFullDatabaseBackup = async (customLabel = "") => {
     products, categories, tags, orders, customers, favorites,
     payments, counters, chefs, employees, employeeJobs, employeeTransactions,
     carousel, adminUsers,
-    products2, categories2, tags2, orders2, chefs2, stockReservations2
+    products2, categories2, tags2, orders2, chefs2, stockReservations2, inventory2
   ] = await Promise.all([
     productsCollection.find({}).toArray(),
     categoriesCollection.find({}).toArray(),
@@ -6797,7 +6762,8 @@ const performFullDatabaseBackup = async (customLabel = "") => {
     tagsCollection2.find({}).toArray(),
     ordersCollection2.find({}).toArray(),
     chefsCollection2.find({}).toArray(),
-    stockReservationsCollection.find({}).toArray()
+    stockReservationsCollection.find({}).toArray(),
+    inventoryCollection.find({}).toArray()
   ]);
 
   const backupId = new ObjectId();
@@ -6831,7 +6797,8 @@ const performFullDatabaseBackup = async (customLabel = "") => {
       "emenu2.tags": tags2,
       "emenu2.orders": orders2,
       "emenu2.chefs": chefs2,
-      "emenu2.stock_reservations": stockReservations2
+      "emenu2.stock_reservations": stockReservations2,
+      "emenu2.inventory": inventory2
     },
     stats: {
       "emenu.products": products.length,
@@ -6853,7 +6820,8 @@ const performFullDatabaseBackup = async (customLabel = "") => {
       "emenu2.tags": tags2.length,
       "emenu2.orders": orders2.length,
       "emenu2.chefs": chefs2.length,
-      "emenu2.stock_reservations": stockReservations2.length
+      "emenu2.stock_reservations": stockReservations2.length,
+      "emenu2.inventory": inventory2.length
     }
   };
 
@@ -7117,6 +7085,7 @@ const connectWithRetry = async () => {
     backupsCollection = db.collection("backups");
     telemetryCollection = db.collection("telemetry");
     stockReservationsCollection = db2.collection("stock_reservations");
+    inventoryCollection = db2.collection("inventory");
     mongoConnected = true;
     
     const safeIndex = (coll, spec, opts) => {
@@ -7183,6 +7152,12 @@ const connectWithRetry = async () => {
     safeIndex(stockReservationsCollection, { status: 1, reservedAt: 1 });
     safeIndex(stockReservationsCollection, { reservedAt: -1 });
     safeIndex(stockReservationsCollection, { "items.inventoryRecordId": 1 });
+
+    // Shop 2 MongoDB inventory indexes
+    safeIndex(inventoryCollection, { recordId: 1 }, { unique: true });
+    safeIndex(inventoryCollection, { name: 1 });
+    safeIndex(inventoryCollection, { normalizedName: 1 });
+    safeIndex(inventoryCollection, { category: 1, name: 1 });
 
     // Admin, chef & backup metadata indexes
     safeIndex(adminUsersCollection, { username: 1 }, { unique: true });

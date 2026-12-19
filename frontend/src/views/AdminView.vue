@@ -7486,7 +7486,7 @@ export default {
     const showReservationsModal = ref(false);
     const selectedInventoryItemForReservations = ref(null);
 
-    // Fetch PocketBase inventory items
+    // Fetch MongoDB inventory items
     const fetchInventoryItems = async () => {
       if (activeShop.value !== 'shop2') return;
       const signal = startRequest('inventoryItems');
@@ -7518,9 +7518,9 @@ export default {
         if (res.ok) {
           const data = await res.json();
           inventoryStatus.value = {
-            connected: data.pocketbase?.connected || false,
-            url: data.pocketbase?.url || '',
-            totalItems: data.pocketbase?.totalItems || 0,
+            connected: data.inventory?.connected ?? data.pocketbase?.connected ?? false,
+            url: data.inventory?.backend || data.pocketbase?.url || 'mongodb',
+            totalItems: data.inventory?.totalItems ?? data.pocketbase?.totalItems ?? 0,
             activeReservations: data.reservations?.active || 0,
             linkedProducts: data.linkedProducts?.shop2 || 0
           };

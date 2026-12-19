@@ -25,7 +25,7 @@ Strict read-only inspection and backup verification protocol for live e-Menu Mon
 | Store | Purpose | Collections |
 | --- | --- | --- |
 | **MongoDB `emenu`** | Shop 1 + shared auth, workforce, payments & ops | `products`, `categories`, `tags`, `orders`, `customers`, `favorites`, `payments`, `counters`, `chefs`, `employees`, `employee_jobs`, `employee_transactions`, `marketing_carousel`, `admin_users`, `backups`, `telemetry` (30d TTL) |
-| **MongoDB `emenu2`** | Shop 2 (Dry Pastries / النواشف) + reservations | `products`, `categories`, `tags`, `orders`, `chefs`, `stock_reservations` |
+| **MongoDB `emenu2`** | Shop 2 (Dry Pastries / النواشف) + inventory & reservations | `products`, `categories`, `tags`, `orders`, `chefs`, `stock_reservations`, `inventory` |
 | **PocketBase (`POCKETBASE_URL`)** | External inventory (`https://crystal-crocodile.pikapod.net`) | `inventory` (`GET /api/collections/inventory/records?perPage=...`) |
 
 ## `EmenuBackup` Verification Rules
@@ -33,11 +33,11 @@ Strict read-only inspection and backup verification protocol for live e-Menu Mon
 Matches `performFullDatabaseBackup` and `/api/admin/backups` in `server.js`:
 
 - **Backup Directory:** `process.env.BACKUP_DIR` or `$HOME/Documents/EmenuBackup` (resolve via `path.join(os.homedir(), 'Documents', 'EmenuBackup')`, never hardcode machine-specific user paths).
-- **Expected Scope (`20` Collections):** All `14` backed-up `emenu` collections (excluding `backups` and `telemetry`) plus all `6` `emenu2` collections (`products`, `categories`, `tags`, `orders`, `chefs`, `stock_reservations`).
+- **Expected Scope (`21` Collections):** All `14` backed-up `emenu` collections (excluding `backups` and `telemetry`) plus all `7` `emenu2` collections (`products`, `categories`, `tags`, `orders`, `chefs`, `stock_reservations`, `inventory`).
 - **Disk-First Storage:** When `savedToDisk === true`, MongoDB `emenu.backups` stores metadata + `stats` (`collections` is omitted to stay under BSON 16MB limits). Pre-reset `/api/admin/reset/orders` aborts automatically unless `savedToDisk` succeeds.
 - **Integrity Checks (Read-Only):**
   1. Query `emenu.backups` with `projection: { collections: 0 }`, `sort: { createdAt: -1 }`, `.limit(10)`.
-  2. Read local JSON backup files from `BACKUP_DIR`, verify `JSON.parse` succeeds, confirm `Object.keys(doc.collections)` contains all `20` collection keys, and compare `doc.collections[k].length` against `doc.stats[k]`.
+  2. Read local JSON backup files from `BACKUP_DIR`, verify `JSON.parse` succeeds, confirm `Object.keys(doc.collections)` contains all `21` collection keys, and compare `doc.collections[k].length` against `doc.stats[k]`.
 
 ## Read-Only Audit Templates
 
@@ -86,5 +86,5 @@ Copy and track before reporting database findings:
 - [ ] Zero secrets read, echoed, or printed from `.env` or environment variables
 - [ ] Every MongoDB query uses `.project({ ... })` (no `collections` or `passwordHash` dumps) and `.limit(N)`
 - [ ] Every PocketBase request uses `GET`, `?perPage=N`, and `AbortSignal.timeout(8000)`
-- [ ] `EmenuBackup` verification checks both `emenu.backups` metadata and local JSON `20`-collection `stats` parity
+- [ ] `EmenuBackup` verification checks both `emenu.backups` metadata and local JSON `21`-collection `stats` parity
 - [ ] Index verification covers TTL rules (`cancelledAt` `86400s` on `orders` / `emenu2.orders`, `timestamp` `30d` on `telemetry`)
