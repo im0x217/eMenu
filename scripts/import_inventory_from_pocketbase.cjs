@@ -12,7 +12,7 @@ const {
 const { DEFAULT_POCKETBASE_URL } = require('../src/config/env');
 
 function parseArgs(argv) {
-  const args = { file: '', sqlite: '', url: '' };
+  const args = { file: '', sqlite: '', url: '', exportJson: '' };
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token === '--file' && argv[i + 1]) {
@@ -21,6 +21,8 @@ function parseArgs(argv) {
       args.sqlite = argv[++i];
     } else if (token === '--url' && argv[i + 1]) {
       args.url = argv[++i];
+    } else if (token === '--export-json' && argv[i + 1]) {
+      args.exportJson = argv[++i];
     }
   }
   return args;
@@ -50,11 +52,7 @@ function readFromSqlite(sqlitePath) {
     if (!tables || tables.length === 0) {
       throw new Error('Table "inventory" was not found inside the supplied SQLite database.');
     }
-    const rows = db
-      .prepare(
-        'SELECT id, legacy_id, name, category, quantity, min_stock, updated, last_updated_legacy FROM inventory'
-      )
-      .all();
+    const rows = db.prepare('SELECT * FROM inventory').all();
     return rows;
   } finally {
     db.close();
@@ -79,6 +77,8 @@ function printUsage() {
   console.log('  node scripts/import_inventory_from_pocketbase.cjs --file <path.json|path.csv>');
   console.log('  node scripts/import_inventory_from_pocketbase.cjs --sqlite <path/to/pb_data/data.db>');
   console.log('  node scripts/import_inventory_from_pocketbase.cjs --url <https://your-pocketbase-host>');
+  console.log('Options:');
+  console.log('  --export-json <out.json>   Export parsed records to a JSON file without requiring MONGO_URI');
 }
 
 async function main() {
@@ -89,11 +89,6 @@ async function main() {
     printUsage();
     process.exitCode = 1;
     return;
-  }
-
-  const mongoUri = process.env.MONGO_URI;
-  if (!mongoUri) {
-    throw new Error('MONGO_URI is required in environment (.env) to import into MongoDB.');
   }
 
   let rawInput;
@@ -119,6 +114,30 @@ async function main() {
   console.log(
     `Parsed ${parsed.records.length} record(s) (format: ${parsed.format}, skipped: ${parsed.skippedCount}).`
   );
+
+  if (args.exportJson) {
+    const outPath = path.resolve(args.exportJson);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const payload = {
+      items: parsed.records.map((r) => ({
+        id: r.recordId,
+        legacy_id: r.legacy_id,
+        name: r.name,
+        category: r.category,
+        quantity: r.quantity,
+        min_stock: r.min_stock,
+        last_updated_legacy: r.updated,
+      })),
+    };
+    fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf8');
+    console.log(`Exported ${payload.items.length} record(s) to ${outPath}`);
+    return;
+  }
+
+  const mongoUri = process.env.MONGO_URI;
+  if (!mongoUri) {
+    throw new Error('MONGO_URI is required in environment (.env) to import into MongoDB.');
+  }
 
   const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 10000 });
   try {
